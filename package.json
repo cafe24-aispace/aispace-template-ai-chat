@@ -1,0 +1,9 @@
+{
+  "name": "template-ai-chat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI 상담 챗봇 - 카페24 AI SPACE 템플릿",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}
