@@ -117,11 +117,16 @@ const CHAT_CSS = `
 /* 중앙 한 컬럼 — AI 어시스턴트의 표준 구성: 인사 → 입력 → 제안 칩 → 근거 */
 .chat{max-width:var(--chat-max-width);margin:0 auto;padding:var(--s6) var(--s5) var(--s8)}
 .chat-col{display:block}
-.hello{text-align:center;padding:var(--s8) 0 var(--s5)}
+.hello{text-align:center;padding:var(--s8) 0 var(--s5);animation:sb-rise .5s ease-out both}
+@keyframes sb-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .hello-role{font-size:var(--fs-xs);letter-spacing:.08em;color:var(--ink-3);
   text-transform:uppercase;margin-bottom:var(--s4)}
 .hello h2{font-size:clamp(1.8rem,1.2rem + 2vw,2.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.1;max-width:20ch;margin:0 auto}
-.docs-src{margin-top:var(--s7);padding-top:var(--s5);border-top:1px solid var(--line-2)}
+.docs-src{margin-top:var(--s7);padding-top:var(--s4);border-top:1px solid var(--line-2)}
+.foot{max-width:820px;margin:0 auto;padding:var(--s5) var(--s3) var(--s7);
+  color:var(--ink-3);font-size:var(--fs-xs);text-align:center;line-height:1.5;
+  border-top:1px solid var(--line-2)}
+.foot span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em}
 
 .chat-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s4);
   padding:var(--s4) var(--s5);border:1px solid var(--line);border-radius:var(--r-lg);
@@ -257,6 +262,7 @@ function pageChat(history = [], note) {
     </section>
   </div>
 </div>
+<footer class="foot">${esc(s.biz_name||'')} — ${esc(s.persona_role||'서비스 이용 안내')} <span>${esc((s.biz_name||'').toUpperCase())}</span></footer>
 <script>
 /* 스크립트가 없어도 폼 전송으로 동작한다. 여기서는 화면 전환 없이 주고받게만 한다. */
 (function(){
