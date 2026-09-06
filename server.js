@@ -117,13 +117,13 @@ const CHAT_CSS = `
 /* 중앙 한 컬럼 — AI 어시스턴트의 표준 구성: 인사 → 입력 → 제안 칩 → 근거 */
 .chat{max-width:var(--chat-max-width);margin:0 auto;padding:var(--s6) var(--s5) 80px}
 .chat-col{display:block}
-.hello{text-align:center;padding:var(--s8) 0 var(--s5);animation:sb-rise .5s ease-out both}
+.hello{text-align:center;padding:80px 0 40px;animation:sb-rise .5s ease-out both}
 @keyframes sb-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .hello-role{font-size:var(--fs-xs);letter-spacing:.08em;color:var(--ink-3);
   text-transform:uppercase;margin-bottom:var(--s4)}
 .hello h2{font-size:clamp(1.8rem,1.2rem + 2vw,2.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.1;max-width:20ch;margin:0 auto}
 .docs-src{margin-top:var(--s8);padding-top:var(--s6);border-top:1px solid var(--line-2)}
-.foot{max-width:820px;margin:0 auto;padding:var(--s5) var(--s3) var(--s7);
+.foot{max-width:820px;margin:0 auto;padding:var(--s7) var(--s5) var(--s8);
   color:var(--ink-3);font-size:var(--fs-xs);text-align:center;line-height:1.5;
   border-top:1px solid var(--line-2)}
 .foot span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em}
@@ -133,9 +133,9 @@ const CHAT_CSS = `
   background:var(--paper);margin-bottom:var(--s4);flex-wrap:wrap}
 .chat-name{font-size:var(--text-subheading,1.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.25}
 .chat-role{font-family:var(--mono);font-size:var(--fs-xs);color:var(--ink-3);margin-top:4px;letter-spacing:.06em;text-transform:uppercase}
-.chat-stats{display:flex;gap:var(--s6);text-align:right}
+.chat-stats{display:flex;gap:var(--s5);text-align:right}
 .chat-stat b{display:block;font-family:var(--mono);font-size:var(--fs-lg,1.25rem);font-weight:var(--fw-medium);line-height:1.38}
-.chat-stat span{font-size:var(--fs-xs);color:var(--ink-3)}
+.chat-stat span{font-size:var(--text-micro);color:var(--ink-3)}
 
 .turn{padding:var(--s4) 0}
 .turn-who{font-family:var(--mono);font-size:var(--text-micro);letter-spacing:.08em;color:var(--ink-3);margin-bottom:var(--s2);text-transform:uppercase}
@@ -150,23 +150,23 @@ const CHAT_CSS = `
   font-family:var(--mono);font-size:.72rem;color:var(--accent);
   border:1px solid var(--edge);padding:4px 10px;background:var(--wash);border-radius:var(--r-pill)}
 .src i{font-style:normal;font-weight:var(--fw-bold)}
-.src-none{margin-top:var(--s3);border:1px solid var(--warn);background:var(--warn-bg);
+.src-none{margin-top:var(--s4);border:1px solid var(--warn);background:var(--warn-bg);
   padding:var(--s4);border-radius:var(--r)}
 .src-none b{display:block;font-family:var(--mono);font-size:.72rem;letter-spacing:.06em;color:var(--warn)}
 .src-none p{margin:4px 0 0;font-size:var(--fs-xs);color:var(--ink-2)}
 
-.composer{padding-top:var(--s4)}
+.composer{padding-top:var(--s6)}
 .composer form{display:flex;gap:var(--s2);max-width:640px;margin:0 auto}
 .composer input[name=q],.composer textarea{flex:1;min-height:56px;max-height:160px;resize:none;border:1px solid var(--ink);border-radius:var(--r-sm);background:var(--paper)}
 .composer .btn{min-height:56px;flex:none}
-.chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin:var(--s2) auto 0;max-width:640px;letter-spacing:.02em;text-align:center;line-height:1.5}
+.chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin:var(--s4) auto 0;max-width:640px;letter-spacing:.02em;text-align:center;line-height:1.5}
 .typing{display:inline-flex;gap:4px;align-items:center}
 .typing i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink-3);animation:blink 1.2s ease-in-out infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
 
 /* 제안 질문 */
-.rail-h{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s3)}
+.rail-h{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s4);text-transform:uppercase}
 .starter-list{display:flex;flex-wrap:wrap;gap:var(--s2);justify-content:center}
 .starter{display:inline-flex;align-items:center;min-height:44px;width:auto;max-width:100%;
   padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r-pill);
@@ -176,7 +176,7 @@ const CHAT_CSS = `
 .starter:active{transform:translateY(1px)}
 .starter:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .doc-list{border-top:1px solid var(--line)}
-.doc-row{display:flex;justify-content:space-between;gap:var(--s3);padding:var(--s3) var(--s2);
+.doc-row{display:flex;justify-content:space-between;gap:var(--s4);padding:var(--s4) var(--s2);
   border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
 .doc-row span{color:var(--ink-3);font-family:var(--mono);font-size:.7rem;white-space:nowrap}
 `;
