@@ -20,7 +20,7 @@ const ai = require('./lib/ai');
 
 const PORT = process.env.PORT || 3000;
 
-const EMBED_JS = "/* 붙여넣는 상담 위젯 — <script src=\".../embed.js\" async></script> 한 줄이면 붙는다 */\n(function () {\n  var me = document.currentScript;\n  if (!me || !me.src) return;\n  var origin = new URL(me.src).origin;\n  if (document.getElementById('aic-fab')) return;\n\n  var css = 'position:fixed;right:20px;bottom:20px;z-index:2147483000;';\n  var btn = document.createElement('button');\n  btn.id = 'aic-fab';\n  btn.type = 'button';\n  btn.setAttribute('aria-label', '상담 열기');\n  btn.textContent = '상담';\n  btn.style.cssText = css + 'width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;' +\n    'background:#1f5347;color:#fff;font-weight:700;font-size:14px;' +\n    'font-family:-apple-system,BlinkMacSystemFont,\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif;' +\n    'box-shadow:0 8px 24px rgba(17,19,21,.28)';\n\n  var panel = document.createElement('div');\n  panel.style.cssText = css + 'bottom:88px;width:min(380px,calc(100vw - 40px));' +\n    'height:min(560px,calc(100vh - 120px));display:none;border-radius:20px;overflow:hidden;' +\n    'box-shadow:0 12px 48px rgba(17,19,21,.32);background:#fff';\n  var frame = document.createElement('iframe');\n  frame.src = origin + '/';\n  frame.title = '상담';\n  frame.style.cssText = 'width:100%;height:100%;border:0';\n  panel.appendChild(frame);\n\n  btn.addEventListener('click', function () {\n    var open = panel.style.display !== 'none';\n    panel.style.display = open ? 'none' : 'block';\n    btn.textContent = open ? '상담' : '닫기';\n  });\n  document.body.appendChild(panel);\n  document.body.appendChild(btn);\n})();\n";
+const EMBED_JS = "/* 붙여넣는 상담 위젯 — <script src=\".../embed.js\" async></script> 한 줄이면 붙는다 */\n(function () {\n  var me = document.currentScript;\n  if (!me || !me.src) return;\n  var origin = new URL(me.src).origin;\n  if (document.getElementById('aic-fab')) return;\n\n  var css = 'position:fixed;right:20px;bottom:20px;z-index:2147483000;';\n  var btn = document.createElement('button');\n  btn.id = 'aic-fab';\n  btn.type = 'button';\n  btn.setAttribute('aria-label', '상담 열기');\n  btn.textContent = '상담';\n  btn.style.cssText = css + 'width:56px;height:56px;border-radius:9999px;border:0;cursor:pointer;' +\n    'background:#1a3300;color:#fcfaf5;font-weight:700;font-size:14px;' +\n    'font-family:-apple-system,BlinkMacSystemFont,\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif;' +\n    'box-shadow:0 8px 24px rgba(17,19,21,.28)';\n\n  var panel = document.createElement('div');\n  panel.style.cssText = css + 'bottom:88px;width:min(380px,calc(100vw - 40px));' +\n    'height:min(560px,calc(100vh - 120px));display:none;border-radius:20px;overflow:hidden;' +\n    'box-shadow:0 12px 48px rgba(17,19,21,.32);background:#fcfaf5';\n  var frame = document.createElement('iframe');\n  frame.src = origin + '/';\n  frame.title = '상담';\n  frame.style.cssText = 'width:100%;height:100%;border:0';\n  panel.appendChild(frame);\n\n  btn.addEventListener('click', function () {\n    var open = panel.style.display !== 'none';\n    panel.style.display = open ? 'none' : 'block';\n    btn.textContent = open ? '상담' : '닫기';\n  });\n  document.body.appendChild(panel);\n  document.body.appendChild(btn);\n})();\n";
 const SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 const UNKNOWN_TAG = '__UNKNOWN__';
 
@@ -115,55 +115,61 @@ async function answer(question) {
 /* ── 상담 화면 ─────────────────────────────────────────── */
 const CHAT_CSS = `
 /* 중앙 한 컬럼 — AI 어시스턴트의 표준 구성: 인사 → 입력 → 제안 칩 → 근거 */
-.chat{max-width:820px;margin:0 auto;padding:var(--s6) var(--s5) var(--s8)}
+.chat{max-width:var(--chat-max-width);margin:0 auto;padding:var(--s6) var(--s5) var(--s8)}
 .chat-col{display:block}
 .hello{text-align:center;padding:var(--s8) 0 var(--s5)}
-.hello-role{font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;color:var(--ink-3);
-  text-transform:uppercase;margin-bottom:var(--s3)}
-.hello h2{font-size:clamp(1.6rem,1.1rem + 2vw,2.3rem);font-weight:700;letter-spacing:-.02em;line-height:1.3}
+.hello-role{font-size:var(--fs-xs);letter-spacing:.08em;color:var(--ink-3);
+  text-transform:uppercase;margin-bottom:var(--s4)}
+.hello h2{font-size:clamp(1.8rem,1.2rem + 2vw,2.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.1;max-width:20ch;margin:0 auto}
 .docs-src{margin-top:var(--s7);padding-top:var(--s5);border-top:1px solid var(--line-2)}
 
 .chat-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s4);
-  padding-bottom:var(--s4);border-bottom:1px solid var(--line);margin-bottom:var(--s2);flex-wrap:wrap}
-.chat-name{font-size:1.05rem;font-weight:750;letter-spacing:-.01em}
-.chat-role{font-size:var(--fs-xs);color:var(--ink-3);margin-top:2px}
+  padding:var(--s4) var(--s5);border:1px solid var(--line);border-radius:var(--r-lg);
+  background:var(--paper);margin-bottom:var(--s4);flex-wrap:wrap}
+.chat-name{font-size:var(--text-subheading,1.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.25}
+.chat-role{font-family:var(--mono);font-size:var(--fs-xs);color:var(--ink-3);margin-top:4px;letter-spacing:.06em;text-transform:uppercase}
 .chat-stats{display:flex;gap:var(--s6);text-align:right}
-.chat-stat b{display:block;font-family:var(--mono);font-size:1.25rem;font-weight:500;letter-spacing:-.02em}
+.chat-stat b{display:block;font-family:var(--mono);font-size:var(--fs-lg,1.25rem);font-weight:var(--fw-medium);line-height:1.38}
 .chat-stat span{font-size:var(--fs-xs);color:var(--ink-3)}
 
-.turn{padding:var(--s5) 0;border-bottom:1px solid var(--line-2)}
-.turn-who{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin-bottom:var(--s2)}
+.turn{padding:var(--s4) 0}
+.turn-who{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin-bottom:var(--s2);text-transform:uppercase}
 .turn-who .num{letter-spacing:0}
-.turn-body{font-size:var(--fs-body);line-height:1.75;white-space:pre-wrap;word-break:break-word}
-.turn.me .turn-body{font-weight:650}
+.turn-body{font-size:var(--fs-body);line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.turn.me{display:flex;justify-content:flex-end}
+.turn.me .turn-who{text-align:right}
+.turn.me .turn-body{font-weight:var(--fw-medium)}
 
 /* 근거 각주 — 이 템플릿의 시그니처 */
-.src{display:inline-flex;align-items:center;gap:8px;margin-top:var(--s3);
+.src{display:inline-flex;align-items:center;gap:var(--s2);margin-top:var(--s3);
   font-family:var(--mono);font-size:.72rem;color:var(--accent);
-  border:1px solid var(--edge);padding:5px 10px;background:var(--wash)}
-.src i{font-style:normal;font-weight:700}
-.src-none{margin-top:var(--s3);border:1px solid #e6cf9a;background:var(--warn-bg);padding:var(--s3) var(--s4)}
+  border:1px solid var(--edge);padding:4px 10px;background:var(--wash);border-radius:var(--r-pill)}
+.src i{font-style:normal;font-weight:var(--fw-bold)}
+.src-none{margin-top:var(--s3);border:1px solid var(--warn);background:var(--warn-bg);
+  padding:var(--s4);border-radius:var(--r)}
 .src-none b{display:block;font-family:var(--mono);font-size:.72rem;letter-spacing:.06em;color:var(--warn)}
 .src-none p{margin:4px 0 0;font-size:var(--fs-xs);color:var(--ink-2)}
 
-.composer{padding-top:var(--s5)}
-.composer form{display:flex;gap:var(--s2)}
-.composer input[name=q],.composer textarea{flex:1;min-height:52px;max-height:160px;resize:none;border:2px solid var(--ink);border-radius:0;background:#fff}
-.composer .btn{min-height:52px;flex:none;border-radius:0}
-.chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin-top:var(--s2);letter-spacing:.02em}
+.composer{padding-top:var(--s4)}
+.composer form{display:flex;gap:var(--s2);max-width:640px;margin:0 auto}
+.composer input[name=q],.composer textarea{flex:1;min-height:56px;max-height:160px;resize:none;border:1px solid var(--ink);border-radius:var(--r-sm);background:var(--paper)}
+.composer .btn{min-height:56px;flex:none}
+.chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin:var(--s2) auto 0;max-width:640px;letter-spacing:.02em;text-align:center;line-height:1.5}
 .typing{display:inline-flex;gap:4px;align-items:center}
-.typing i{width:6px;height:6px;border-radius:999px;background:var(--ink-3);animation:blink 1.2s infinite}
+.typing i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink-3);animation:blink 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
 
-/* 오른쪽 레일 — 제안 질문 · 답의 근거가 되는 문서 */
+/* 제안 질문 */
 .rail-h{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s3)}
-.chat-rail>div+div{margin-top:var(--s6)}
-.starter-list{display:grid;gap:0;border-top:1px solid var(--line)}
-.starter{display:block;width:100%;min-height:44px;padding:var(--s3) var(--s2);text-align:left;
-  background:transparent;border:0;border-bottom:1px solid var(--line);font:inherit;
-  font-size:var(--fs-sm);color:var(--ink);cursor:pointer}
+.starter-list{display:flex;flex-wrap:wrap;gap:var(--s2);justify-content:center}
+.starter{display:inline-flex;align-items:center;min-height:44px;width:auto;max-width:100%;
+  padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r-pill);
+  background:var(--paper);font:inherit;font-size:var(--fs-sm);color:var(--ink);cursor:pointer;text-align:left;
+  transition:background .12s ease-out,transform .12s ease-out}
 .starter:hover{background:var(--wash)}
+.starter:active{transform:translateY(1px)}
+.starter:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .doc-list{border-top:1px solid var(--line)}
 .doc-row{display:flex;justify-content:space-between;gap:var(--s3);padding:var(--s3) var(--s2);
   border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
@@ -407,7 +413,7 @@ function pageKnowledge(msg, draft) {
       <div class="field"><label for="t${x.id}">제목</label>
         <input id="t${x.id}" name="title" value="${esc(x.title)}" required></div>
       <div class="field"><label for="b${x.id}">내용</label>
-        <textarea id="b${x.id}" name="body" style="min-height:130px">${esc(x.body)}</textarea></div>
+        <textarea id="b${x.id}" name="body" style="min-height:128px">${esc(x.body)}</textarea></div>
       <div class="row" style="margin-top:var(--s4)">
         <button class="btn btn-sm btn-primary">저장</button>
         <button class="btn btn-sm btn-danger" formaction="/admin/knowledge/delete">삭제</button>
@@ -428,7 +434,7 @@ function pageKnowledge(msg, draft) {
       <div class="field"><label for="nt">제목</label>
         <input id="nt" name="title" placeholder="예: 환불 규정" required></div>
       <div class="field"><label for="nb">내용</label>
-        <textarea id="nb" name="body" style="min-height:130px"
+        <textarea id="nb" name="body" style="min-height:128px"
           placeholder="상담원이 답변에 사용할 내용을 붙여넣으세요.">${draft ? esc('질문: ' + draft + '\n답: ') : ''}</textarea></div>
       <div style="margin-top:var(--s5)"><button class="btn btn-primary">추가</button></div>
     </form></div>`, '/admin/knowledge');
@@ -475,18 +481,18 @@ function pageAI(msg, err) {
   <div class="card"><h2 class="card-title">AI 설정</h2>
   <form method="POST" action="/admin/ai">
     <div class="field"><label for="pv">프로바이더</label>
-      <select id="pv" name="preset">
+      <select id="pv" name="preset" aria-describedby="pv-hint">
         <option value="cafe24"${ai.isCafe24Router(cfg) ? ' selected' : ''}>카페24 LLM Router (권장)</option>
         <option value="openai"${cfg.baseUrl.includes('api.openai.com') ? ' selected' : ''}>OpenAI</option>
         <option value="custom">직접 입력</option>
       </select>
-      <div class="hint">키 하나로 100여 개 모델을 씁니다. 선불 크레딧을 충전해 사용합니다.
+      <div class="hint" id="pv-hint">키 하나로 100여 개 모델을 씁니다. 선불 크레딧을 충전해 사용합니다.
         · <a href="https://llm-router.cafe24.com/keys" target="_blank" rel="noopener">키 발급받기</a></div>
     </div>
     <div class="field"><label for="ak">API 키</label>
-      <input id="ak" type="password" name="llm_api_key" autocomplete="off"
+      <input id="ak" type="password" name="llm_api_key" autocomplete="off" aria-describedby="ak-hint"
         placeholder="${s.llm_api_key || fromEnv ? '설정됨 — 바꿀 때만 입력하세요' : 'sk-cafe24-...'}">
-      <div class="hint">${fromEnv ? '지금은 <b>환경변수</b>의 키를 쓰고 있습니다.' : '입력한 키는 저장 후 다시 표시되지 않습니다.'}</div>
+      <div class="hint" id="ak-hint">${fromEnv ? '지금은 <b>환경변수</b>의 키를 쓰고 있습니다.' : '입력한 키는 저장 후 다시 표시되지 않습니다.'}</div>
     </div>
     <div class="grid2">
       <div class="field"><label for="bu">Base URL</label>
