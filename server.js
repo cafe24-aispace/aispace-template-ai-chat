@@ -128,7 +128,7 @@ const CHAT_CSS = `
 
 .chat-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s4);
   padding:var(--s4) var(--s5);border:1px solid var(--line);border-radius:var(--r-lg);
-  background:var(--paper);margin-bottom:var(--s4);flex-wrap:wrap}
+  background:var(--paper);flex-wrap:wrap}
 .chat-name{font-size:var(--text-subheading,1.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.25}
 .chat-role{font-family:var(--mono);font-size:var(--fs-xs);color:var(--ink-3);margin-top:4px;letter-spacing:.06em;text-transform:uppercase}
 .chat-stats{display:flex;gap:var(--s5);text-align:right}
@@ -144,7 +144,7 @@ const CHAT_CSS = `
 .turn.me .turn-body{font-weight:var(--fw-medium)}
 
 /* 근거 각주 — 이 템플릿의 시그니처 */
-.src{display:inline-flex;align-items:center;gap:var(--s2);margin-top:var(--s4);
+.src{display:inline-flex;align-items:center;gap:8px;margin-top:var(--s4);
   font-family:var(--mono);font-size:.72rem;color:var(--accent);
   border:1px solid var(--edge);padding:4px 10px;background:var(--wash);border-radius:var(--r-pill)}
 .src i{font-style:normal;font-weight:var(--fw-bold)}
@@ -209,7 +209,7 @@ function pageChat(history = [], note) {
   };
   const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : '');
   const greeting = s.greeting || '안녕하세요! 무엇을 도와드릴까요?';
-  const greetingHtml = s.greeting ? esc(s.greeting) : '안녕하세요! <mark class="hl">무엇을</mark> 도와드릴까요?';
+  const greetingHtml = s.greeting ? esc(s.greeting) : '안녕하세요! <span class="hl">무엇을</span><br>도와드릴까요?';
 
   const turn = (m) => {
     const who = m.role === 'user' ? '고객' : '상담원';
