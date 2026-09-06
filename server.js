@@ -164,6 +164,13 @@ const CHAT_CSS = `
 .typing i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink-3);animation:blink 1.2s ease-in-out infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
+@media(max-width:640px){
+  .chat{padding:var(--s5) var(--s4) var(--s7)}
+  .hello{padding:var(--s7) 0 var(--s6)}
+  .hello h2{font-size:var(--text-subheading)}
+  .composer>form{flex-wrap:wrap}
+  .composer .btn{flex:1}
+}
 
 /* 제안 질문 */
 .rail-h{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s4);text-transform:uppercase}
