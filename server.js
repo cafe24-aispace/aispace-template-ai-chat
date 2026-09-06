@@ -124,7 +124,7 @@ const CHAT_CSS = `
 .foot{max-width:820px;margin:0 auto;padding:40px var(--s5) var(--s8);
   color:var(--ink-3);font-size:var(--fs-xs);text-align:center;line-height:1.5;
   border-top:1px solid var(--line-2)}
-.foot span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em}
+.foot span{font-family:var(--mono);font-size:var(--text-micro);letter-spacing:.06em}
 
 .chat-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s4);
   padding:var(--s4) var(--s5);border:1px solid var(--line);border-radius:var(--r-lg);
@@ -150,14 +150,14 @@ const CHAT_CSS = `
 .src i{font-style:normal;font-weight:var(--fw-bold)}
 .src-none{margin-top:var(--s4);border:1px solid var(--warn);background:var(--warn-bg);
   padding:var(--s4);border-radius:var(--r)}
-.src-none b{display:block;font-family:var(--mono);font-size:.72rem;letter-spacing:.06em;color:var(--warn)}
+.src-none b{display:block;font-family:var(--mono);font-size:var(--text-micro);letter-spacing:.06em;color:var(--warn)}
 .src-none p{margin:4px 0 0;font-size:var(--fs-xs);color:var(--ink-2)}
 
 .composer{padding-top:var(--s6)}
 .composer form{display:flex;gap:var(--s2);max-width:640px;margin:0 auto}
 .composer input[name=q],.composer textarea{flex:1;min-height:56px;max-height:160px;resize:none;border:1px solid var(--ink);border-radius:var(--r-sm);background:var(--paper)}
 .composer .btn{min-height:56px;flex:none}
-.chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin:var(--s4) auto 0;max-width:640px;letter-spacing:.02em;text-align:center;line-height:1.5}
+.chat-foot{font-family:var(--mono);font-size:var(--text-micro);color:var(--ink-3);margin:var(--s4) auto 0;max-width:640px;letter-spacing:.02em;text-align:center;line-height:1.5}
 .typing{display:inline-flex;gap:4px;align-items:center}
 .typing i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink-3);animation:blink 1.2s ease-in-out infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
@@ -171,7 +171,7 @@ const CHAT_CSS = `
 }
 
 /* 제안 질문 */
-.rail-h{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s4);text-transform:uppercase}
+.rail-h{font-family:var(--mono);font-size:var(--text-micro);letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s4);text-transform:uppercase}
 .starter-list{display:flex;flex-wrap:wrap;gap:var(--s2);justify-content:center}
 .starter{display:inline-flex;align-items:center;min-height:44px;width:auto;max-width:100%;
   padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r-pill);
@@ -183,7 +183,7 @@ const CHAT_CSS = `
 .doc-list{border-top:1px solid var(--line)}
 .doc-row{display:flex;justify-content:space-between;gap:var(--s4);padding:var(--s4) var(--s2);
   border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
-.doc-row span{color:var(--ink-3);font-family:var(--mono);font-size:.7rem;white-space:nowrap}
+.doc-row span{color:var(--ink-3);font-family:var(--mono);font-size:var(--text-micro);white-space:nowrap}
 `;
 
 /* 스크립트가 없어도 눌리게 — 각 제안은 그 질문을 담은 진짜 폼이다 */
