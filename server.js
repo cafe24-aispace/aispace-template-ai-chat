@@ -119,11 +119,10 @@ const CHAT_CSS = `
 .chat-col{display:block}
 .hello{text-align:center;padding:80px 0 40px;animation:sb-rise .5s ease-out both}
 @keyframes sb-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.hello-role{font-size:var(--fs-xs);letter-spacing:.08em;color:var(--ink-3);
-  text-transform:uppercase;margin-bottom:var(--s4)}
+.hello-role{font-size:var(--fs-xs);margin-bottom:var(--s4)}
 .hello h2{font-size:clamp(1.8rem,1.2rem + 2vw,2.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.1;max-width:20ch;margin:0 auto}
 .docs-src{margin-top:var(--s8);padding-top:var(--s6);border-top:1px solid var(--line-2)}
-.foot{max-width:820px;margin:0 auto;padding:var(--s7) var(--s5) var(--s8);
+.foot{max-width:820px;margin:0 auto;padding:40px var(--s5) var(--s8);
   color:var(--ink-3);font-size:var(--fs-xs);text-align:center;line-height:1.5;
   border-top:1px solid var(--line-2)}
 .foot span{font-family:var(--mono);font-size:.68rem;letter-spacing:.06em}
@@ -235,6 +234,7 @@ function pageChat(history = [], note) {
   };
 
   return layout(`${s.biz_name || 'AI'} 상담`, `
+<main>
 <div class="chat">
   <header class="chat-head">
     <div><h1 class="chat-name">${esc(s.biz_name || 'AI 상담')}</h1>
@@ -269,6 +269,7 @@ function pageChat(history = [], note) {
     </section>
   </div>
 </div>
+</main>
 <footer class="foot">${esc(s.biz_name||'')} — ${esc(s.persona_role||'서비스 이용 안내')} <span>${esc((s.biz_name||'').toUpperCase())}</span></footer>
 <script>
 /* 스크립트가 없어도 폼 전송으로 동작한다. 여기서는 화면 전환 없이 주고받게만 한다. */
