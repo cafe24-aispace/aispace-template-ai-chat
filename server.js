@@ -179,7 +179,7 @@ const CHAT_CSS = `
   transition:background .12s ease-out,transform .12s ease-out}
 .starter:hover{background:var(--wash)}
 .starter:active{transform:translateY(1px)}
-.starter:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.starter:focus-visible{outline:2px solid var(--accent);outline-offset:2px;position:relative;z-index:2}
 .doc-list{border-top:1px solid var(--line)}
 .doc-row{display:flex;justify-content:space-between;gap:var(--s4);padding:var(--s4) var(--s2);
   border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
@@ -209,7 +209,7 @@ function pageChat(history = [], note) {
   };
   const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : '');
   const greeting = s.greeting || '안녕하세요! 무엇을 도와드릴까요?';
-  const greetingHtml = s.greeting ? esc(s.greeting) : '안녕하세요! <span class="hl">무엇을</span><br>도와드릴까요?';
+  const greetingHtml = s.greeting ? esc(s.greeting) : '안녕하세요! <mark class="hl">무엇을</mark><br>도와드릴까요?';
 
   const turn = (m) => {
     const who = m.role === 'user' ? '고객' : '상담원';
