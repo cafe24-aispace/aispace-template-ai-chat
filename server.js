@@ -209,6 +209,7 @@ function pageChat(history = [], note) {
   };
   const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : '');
   const greeting = s.greeting || '안녕하세요! 무엇을 도와드릴까요?';
+  const greetingHtml = s.greeting ? esc(s.greeting) : '안녕하세요! <mark class="hl">무엇을</mark> 도와드릴까요?';
 
   const turn = (m) => {
     const who = m.role === 'user' ? '고객' : '상담원';
@@ -247,7 +248,7 @@ function pageChat(history = [], note) {
   <div class="chat-col">
     ${history.length ? '' : `<div class="hello" id="hello">
       <p class="hello-role">${esc(s.persona_role || '이용 안내')}</p>
-      <h2>${esc(greeting)}</h2>
+      <h2>${greetingHtml}</h2>
     </div>`}
     <div id="log" aria-live="polite" aria-atomic="false">${history.map(turn).join('')}</div>
     ${note ? `<p class="hint">${esc(note)}</p>` : ''}
