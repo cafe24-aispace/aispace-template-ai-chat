@@ -115,7 +115,7 @@ async function answer(question) {
 /* ── 상담 화면 ─────────────────────────────────────────── */
 const CHAT_CSS = `
 /* 중앙 한 컬럼 — AI 어시스턴트의 표준 구성: 인사 → 입력 → 제안 칩 → 근거 */
-.chat{max-width:var(--chat-max-width);margin:0 auto;padding:var(--s6) var(--s5) var(--s8)}
+.chat{max-width:var(--chat-max-width);margin:0 auto;padding:var(--s6) var(--s5) 80px}
 .chat-col{display:block}
 .hello{text-align:center;padding:var(--s8) 0 var(--s5);animation:sb-rise .5s ease-out both}
 @keyframes sb-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -138,7 +138,7 @@ const CHAT_CSS = `
 .chat-stat span{font-size:var(--fs-xs);color:var(--ink-3)}
 
 .turn{padding:var(--s4) 0}
-.turn-who{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin-bottom:var(--s2);text-transform:uppercase}
+.turn-who{font-family:var(--mono);font-size:var(--text-micro);letter-spacing:.08em;color:var(--ink-3);margin-bottom:var(--s2);text-transform:uppercase}
 .turn-who .num{letter-spacing:0}
 .turn-body{font-size:var(--fs-body);line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .turn.me{display:flex;justify-content:flex-end}
@@ -146,7 +146,7 @@ const CHAT_CSS = `
 .turn.me .turn-body{font-weight:var(--fw-medium)}
 
 /* 근거 각주 — 이 템플릿의 시그니처 */
-.src{display:inline-flex;align-items:center;gap:var(--s2);margin-top:var(--s3);
+.src{display:inline-flex;align-items:center;gap:var(--s2);margin-top:var(--s4);
   font-family:var(--mono);font-size:.72rem;color:var(--accent);
   border:1px solid var(--edge);padding:4px 10px;background:var(--wash);border-radius:var(--r-pill)}
 .src i{font-style:normal;font-weight:var(--fw-bold)}
@@ -161,7 +161,7 @@ const CHAT_CSS = `
 .composer .btn{min-height:56px;flex:none}
 .chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin:var(--s2) auto 0;max-width:640px;letter-spacing:.02em;text-align:center;line-height:1.5}
 .typing{display:inline-flex;gap:4px;align-items:center}
-.typing i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink-3);animation:blink 1.2s infinite}
+.typing i{width:6px;height:6px;border-radius:var(--r-pill);background:var(--ink-3);animation:blink 1.2s ease-in-out infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
 
