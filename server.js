@@ -122,7 +122,7 @@ const CHAT_CSS = `
 .hello-role{font-size:var(--fs-xs);letter-spacing:.08em;color:var(--ink-3);
   text-transform:uppercase;margin-bottom:var(--s4)}
 .hello h2{font-size:clamp(1.8rem,1.2rem + 2vw,2.5rem);font-weight:var(--fw-black);letter-spacing:.04em;line-height:1.1;max-width:20ch;margin:0 auto}
-.docs-src{margin-top:var(--s7);padding-top:var(--s4);border-top:1px solid var(--line-2)}
+.docs-src{margin-top:var(--s8);padding-top:var(--s6);border-top:1px solid var(--line-2)}
 .foot{max-width:820px;margin:0 auto;padding:var(--s5) var(--s3) var(--s7);
   color:var(--ink-3);font-size:var(--fs-xs);text-align:center;line-height:1.5;
   border-top:1px solid var(--line-2)}
