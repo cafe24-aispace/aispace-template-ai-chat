@@ -250,7 +250,7 @@ function pageChat(history = [], note) {
       <p class="hello-role">${esc(s.persona_role || '이용 안내')}</p>
       <h2>${esc(greeting)}</h2>
     </div>`}
-    <div id="log">${history.map(turn).join('')}</div>
+    <div id="log" aria-live="polite" aria-atomic="false">${history.map(turn).join('')}</div>
     ${note ? `<p class="hint">${esc(note)}</p>` : ''}
     <div class="composer">
       <form method="POST" action="/chat" id="f">
