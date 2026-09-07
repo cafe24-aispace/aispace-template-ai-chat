@@ -410,7 +410,7 @@ function pageConv(id) {
   if (!c) return adminPage('대화', `<div class="card">${empty('대화를 찾을 수 없습니다', '목록에서 다시 선택해 주세요.')}</div>`, '/admin');
   const ms = d.messages.filter((m) => m.conv_id === c.id);
   return adminPage('대화 기록', `
-  <p><a href="/admin">← 대화 목록</a></p>
+  <p><a href="/admin" style="text-decoration:none">← 대화 목록</a></p>
   <div class="card"><h2 class="card-title">대화 기록</h2>
     ${ms.map((m) => `<div style="padding:var(--s4) 0;border-top:1px solid var(--line-2)">
       <div class="lead-sub">${m.role === 'user' ? '고객' : '상담원'} · ${esc(m.at.slice(0, 16).replace('T', ' '))}
@@ -475,7 +475,7 @@ function pagePersona(msg) {
       <input id="gr" name="greeting" value="${esc(s.greeting || '')}"></div>
     <div class="field"><label for="st">제안 질문</label>
       <textarea id="st" name="starters" rows="3">${esc(s.starters || '')}</textarea>
-      <p class="hint">한 줄에 하나. 빈 대화창에 버튼으로 놓입니다. 최대 4개까지 보입니다.</p></div>
+      <div class="hint">한 줄에 하나. 빈 대화창에 버튼으로 놓입니다. 최대 4개까지 보입니다.</div></div>
     <div class="field"><label for="bd">언급하지 않을 내용</label>
       <input id="bd" name="banned" value="${esc(s.banned || '')}" placeholder="예: 경쟁사 이름, 정확한 가격">
       <div class="hint">쉼표로 구분해 적으면 답변에서 피합니다.</div></div>
