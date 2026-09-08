@@ -327,8 +327,8 @@ const adminPage = (title, body, active) => adminLayout(title, body, active, { na
 
 function pageLogin(err) {
   const first = db().settings.admin_pw_firstshow;
-  return layout('관리자 로그인', `<main style="padding:var(--s7) var(--s5)">
-    <div class="wrap" style="max-width:440px"><div class="card">
+  return layout('관리자 로그인', `<main style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:var(--s6) var(--s4)">
+    <div style="width:100%;max-width:440px"><div class="card">
       <h1 class="card-title">관리자 로그인</h1>
       ${first ? `<div class="note note-warn" style="margin-bottom:var(--s5)">
         <strong>최초 접속 안내</strong><br>비밀번호는 <strong class="num">${esc(first)}</strong> 입니다.
@@ -595,7 +595,7 @@ async function route(req, res) {
     if (m === 'GET' && p.startsWith('/admin/conv/')) return html(res, pageConv(p.split('/')[3]));
 
     if (p === '/admin/knowledge') {
-      if (m === 'GET') return html(res, pageKnowledge(null, u.searchParams.get('draft')));
+      if (m === 'GET') return html(res, pageKnowledge(null, url.searchParams.get('draft')));
       const b = await readBody(req);
       const title = (b.title || '').trim();
       if (!title) return html(res, pageKnowledge('제목을 입력해 주세요.'));
