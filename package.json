@@ -1,9 +1,10 @@
 {
-  "name": "template-ai-chat",
+  "name": "aispace-template-ai-chat",
   "version": "1.0.0",
   "private": true,
-  "description": "AI 상담 챗봇 - 카페24 AI SPACE 템플릿",
+  "description": "AI 상담 - 카페24 AI SPACE 템플릿",
   "main": "server.js",
+  "repository": { "type": "git", "url": "git+https://github.com/cafe24-aispace/aispace-template-ai-chat.git" },
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=20" }
 }

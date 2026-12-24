@@ -1,647 +1,803 @@
 /**
- * AI 상담 챗봇 — 카페24 AI SPACE 템플릿
+ * AI 상담, 카페24 AI SPACE 템플릿
  *
- * 설계 원칙(T0)
- *   · 필수 환경변수 0개. AI 키가 없으면 준비된 샘플 대화로 동작한다
- *   · 의존성 0개(Node 20 내장 모듈만)
- *   · 최초 기동 시 스스로 시드 — 지식 문서 3건과 지난 대화가 이미 들어 있다
- *   · 설정은 환경변수가 아니라 관리자 화면에서 바꾼다
- *   · 영속 데이터는 /app/user_data 하위
+ *   lib/answer.js  질문 하나에 답 만들기      lib/search.js  자료에서 찾기   lib/words.js  같은 뜻의 말
+ *   lib/desk.js    상담의 규칙과 상태         lib/items.js   답 자료         lib/missed.js 답하지 못한 질문
+ *   lib/hours.js   상담 시간                  lib/message.js 손님에게 보낼 문자
+ *   lib/pages.js   상담 창, 로그인, 처음 준비  lib/settings.js 설정 화면     lib/html.js   화면 틀과 색
+ *   lib/seed.js    예시와 세 가지 구성         lib/demo.js    관리자를 정하기 전의 예시 화면
+ *   public/        talk 상담 창, desk 상담함, items 답 자료, missed 답하지 못한 질문, widget 다른 사이트에 붙는 버튼
  *
- * 시그니처: 답하지 못한 질문.
- *   상담 화면에서 모르는 질문이 생기면 → 관리자 첫 화면에 모이고 → 지식 문서를 보강한다.
- *   이 루프가 이 앱을 계속 쓰게 만든다.
+ * Node 20 내장 모듈만 쓰고, 반드시 넣어야 하는 환경변수는 없습니다. 데이터는 /app/user_data 아래 파일 하나에 저장합니다.
  */
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const crypto = require('node:crypto');
-const { db, save, nextId, info } = require('./lib/store');
-const { esc, nl2br, layout, adminLayout, gauge, empty } = require('./lib/html');
+const { db, save, info } = require('./lib/store');
+const tour = require('./lib/tour');
+const seed = require('./lib/seed');
+const H = require('./lib/html');
+const pages = require('./lib/pages');
+const settings = require('./lib/settings');
+const items = require('./lib/items');
+const desk = require('./lib/desk');
+const missed = require('./lib/missed');
+const answer = require('./lib/answer');
+const message = require('./lib/message');
+const demo = require('./lib/demo');
+const hours = require('./lib/hours');
+const { sections, find } = require('./lib/search');
 const ai = require('./lib/ai');
 
 const PORT = process.env.PORT || 3000;
+const conf = () => db().settings;
+if (!conf().secret) {
+  conf().secret = crypto.randomBytes(32).toString('hex');
+  save();
+} /* 다시 켜져도 로그인이 풀리지 않게 저장해 둡니다 */
+const claimed = () => Boolean(conf().admin_pw_hash); /* 관리자 비밀번호를 정했는가 */
+const started = () => Boolean(conf().started); /* 예시를 내 것으로 바꿨는가 */
 
-const EMBED_JS = "/* 붙여넣는 상담 위젯 — <script src=\".../embed.js\" async></script> 한 줄이면 붙는다 */\n(function () {\n  var me = document.currentScript;\n  if (!me || !me.src) return;\n  var origin = new URL(me.src).origin;\n  if (document.getElementById('aic-fab')) return;\n\n  var css = 'position:fixed;right:20px;bottom:20px;z-index:2147483000;';\n  var btn = document.createElement('button');\n  btn.id = 'aic-fab';\n  btn.type = 'button';\n  btn.setAttribute('aria-label', '상담 열기');\n  btn.textContent = '상담';\n  btn.style.cssText = css + 'width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;' +\n    'background:#1f5347;color:#fff;font-weight:700;font-size:14px;' +\n    'font-family:-apple-system,BlinkMacSystemFont,\"Apple SD Gothic Neo\",\"Malgun Gothic\",sans-serif;' +\n    'box-shadow:0 8px 24px rgba(17,19,21,.28)';\n\n  var panel = document.createElement('div');\n  panel.style.cssText = css + 'bottom:88px;width:min(380px,calc(100vw - 40px));' +\n    'height:min(560px,calc(100vh - 120px));display:none;border-radius:20px;overflow:hidden;' +\n    'box-shadow:0 12px 48px rgba(17,19,21,.32);background:#fff';\n  var frame = document.createElement('iframe');\n  frame.src = origin + '/';\n  frame.title = '상담';\n  frame.style.cssText = 'width:100%;height:100%;border:0';\n  panel.appendChild(frame);\n\n  btn.addEventListener('click', function () {\n    var open = panel.style.display !== 'none';\n    panel.style.display = open ? 'none' : 'block';\n    btn.textContent = open ? '상담' : '닫기';\n  });\n  document.body.appendChild(panel);\n  document.body.appendChild(btn);\n})();\n";
-const SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-const UNKNOWN_TAG = '__UNKNOWN__';
-
-/* ── HTTP 유틸 ─────────────────────────────────────────── */
-const html = (res, body, code = 200) => {
-  res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(body);
+/* ── 개인정보: 상담 창에서 이름과 연락처, 상담 글을 받는다 ── */
+const wipeContact = (c) => {
+  for (const k of ['privacy_at', 'privacy_v', 'contact_at']) delete c[k];
+  Object.assign(c, { name: '', phone: '', told: [] });
 };
-const json = (res, obj, code = 200) => {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj));
-};
-const redirect = (res, to) => { res.writeHead(302, { Location: to }); res.end(); };
+const privacy = require('./lib/privacy').create({
+  admin: H.admin,
+  forms: [
+    {
+      id: 'leave',
+      name: '연락처 남기기',
+      where: '상담 창에서 담당자에게 남긴 뒤 나오는 양식',
+      consent: true,
+      at: 'contact_at',
+      items: () => [
+        { label: '이름', required: true },
+        { label: '연락처', required: true },
+      ],
+      purpose: '문의한 내용의 확인과 답변 연락',
+      keep: '답변을 마친 날부터 3개월',
+      refuse: '연락처를 남길 수 없지만, 답은 상담 창에서 그대로 볼 수 있습니다',
+      rows: () => db().convs.filter((c) => c.phone),
+      drop: (fn) => {
+        const list = db().convs.filter((c) => c.phone && fn(c));
+        list.forEach(wipeContact);
+        db().rev += 1;
+        return list.length;
+      },
+    },
+    {
+      id: 'chat',
+      name: '상담 글',
+      where: '상담 창',
+      consent: false,
+      at: 'up',
+      items: () => [{ label: '손님이 적은 글', required: true }, { label: '보고 있던 화면의 주소' }],
+      purpose: '질문에 답하고 답 자료를 보완',
+      keep: '마지막 상담부터 6개월',
+      refuse: '',
+      rows: () => db().convs,
+      drop: (fn) => {
+        const n = desk.drop(db(), fn);
+        db().rev += 1;
+        return n;
+      },
+    },
+  ],
+  ai: {
+    on: () => answer.aiOn(),
+    model: () => ai.resolveConfig(conf()).model,
+    router: () => ai.isCafe24Router(ai.resolveConfig(conf())),
+    visitor: true,
+    sends: '손님이 적은 질문과 바로 앞의 대화, 찾은 답 자료가',
+  },
+  facts: [
+    '상담 글과 연락처는 이 앱이 올라간 AI SPACE 공간의 데이터 파일에 저장합니다.',
+    '손님의 브라우저에는 상담을 이어서 보기 위한 값 하나를 적어 둡니다. 손님 화면에서는 쿠키를 쓰지 않고, 쿠키는 관리자 로그인에만 씁니다.',
+    '다른 사이트에 붙인 창에서는 손님이 보고 있던 화면의 주소를 함께 적습니다. 주소 뒤에 붙는 값은 떼어 냅니다.',
+    '접속 주소는 너무 잦은 요청을 막는 데만 쓰고 저장하지 않습니다.',
+    '글꼴은 jsDelivr 와 Google Fonts 에서 불러옵니다. 이때 접속 정보가 그 서비스에 전달됩니다.',
+  ],
+});
+pages.use(privacy);
+settings.use(privacy);
 
-function readBody(req) {
-  return new Promise((resolve) => {
-    let raw = '';
-    req.on('data', (c) => { raw += c; if (raw.length > 1e6) req.destroy(); });
-    req.on('end', () => {
-      const ct = req.headers['content-type'] || '';
-      if (ct.includes('application/json')) { try { return resolve(JSON.parse(raw)); } catch { return resolve({}); } }
-      resolve(Object.fromEntries(new URLSearchParams(raw)));
+/* ── 요청과 응답 ── */
+const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors ";
+/** frame 은 이 화면을 iframe 으로 열 수 있는 곳입니다. 넣지 않으면 어디에서도 열 수 없습니다 */
+function html(res, body, code = 200, frame = "'none'") {
+  const h = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': CSP + frame,
+  };
+  if (frame === "'none'") h['X-Frame-Options'] = 'DENY';
+  res.writeHead(code, h);
+  res.end(body);
+}
+const go = (res, to, more = {}) => {
+  res.writeHead(303, { Location: to, ...more });
+  res.end();
+};
+const json = (res, o, code = 200) => {
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(JSON.stringify(o));
+};
+const file = (res, type, name, body) => {
+  res.writeHead(200, {
+    'Content-Type': `${type}; charset=utf-8`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+    'Content-Disposition': `attachment; filename="${name}"`,
+  });
+  res.end(body);
+};
+
+const raw = (req, max) =>
+  new Promise((ok, no) => {
+    const list = [];
+    let n = 0;
+    req.on('data', (c) => {
+      n += c.length;
+      if (n > max) {
+        no(Object.assign(new Error('너무 큽니다'), { big: true }));
+        req.destroy();
+      } else list.push(c);
     });
+    req.on('end', () => ok(Buffer.concat(list)));
+    req.on('error', no);
   });
-}
-const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => {
-  const i = c.indexOf('='); return i < 0 ? ['', ''] : [c.slice(0, i).trim(), decodeURIComponent(c.slice(i + 1))];
-}));
-const sign = (v) => crypto.createHmac('sha256', SESSION_SECRET).update(v).digest('hex').slice(0, 32);
-const isAdmin = (req) => { const c = cookies(req); return Boolean(c.sid) && c.sid === 'ok.' + sign('ok'); };
-
-function checkPassword(input) {
-  const s = db().settings;
-  if (!s.admin_pw_hash) return false;
-  const h = crypto.scryptSync(input, s.admin_pw_salt, 32).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(s.admin_pw_hash));
-}
-
-/* ── 지식 검색 — 문서가 적으니 키워드 점수로 관련 문단만 고른다 ── */
-function pickDocs(question, docs, limit = 4) {
-  const words = String(question).toLowerCase().match(/[가-힣a-z0-9]{2,}/g) || [];
-  if (!words.length) return docs.slice(0, limit);
-  const scored = docs.map((d) => {
-    const hay = (d.title + ' ' + d.body).toLowerCase();
-    return { d, score: words.reduce((n, w) => n + (hay.includes(w) ? 1 : 0), 0) };
-  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
-  return (scored.length ? scored.map((x) => x.d) : docs).slice(0, limit);
-}
-
-/* ── 답변 생성 ─────────────────────────────────────────── */
-/* 키가 없을 때의 샘플 응답도 지식 문서에서 고른다.
-   그래야 "자료 안에서 답한다"는 동작을 키 없이도 확인할 수 있다. */
-function mockReply(question, picked) {
-  const note = '\n\n(샘플 응답입니다. 실제 AI로 답하려면 관리자 화면에서 API 키를 넣어주세요.)';
-  if (!picked.length) {
-    return '죄송합니다. 그 부분은 안내드릴 자료가 없습니다. 담당자에게 전달하겠습니다.' + note;
+const readForm = async (req) => Object.fromEntries(new URLSearchParams((await raw(req, 3e5)).toString('utf8')));
+/** 보낸 JSON. 읽지 못하면 null */
+async function readJson(req) {
+  try {
+    const o = JSON.parse((await raw(req, 1024 * 1024)).toString('utf8'));
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+  } catch (e) {
+    if (e.big) throw e;
+    return null;
   }
-  return picked[0].body.split('\n').slice(0, 2).join('\n') + note;
 }
-
-async function answer(question) {
-  const d = db();
-  const s = d.settings;
-  const picked = pickDocs(question, d.docs);
-  const knowledge = picked.map((x) => `[${x.title}]\n${x.body}`).join('\n\n') || '(등록된 자료 없음)';
-
-  const system = [
-    `너는 ${s.biz_name || '이곳'}의 상담원이다. ${s.persona_role || '이용 안내'}를 맡는다.`,
-    `말투: ${s.tone || '정중하게'}. 한국어로 짧고 명확하게 답한다.`,
-    s.banned ? `다음 내용은 언급하지 않는다: ${s.banned}` : '',
-    '아래 자료 안에 있는 내용으로만 답한다. 자료에 없으면 지어내지 말고,',
-    `답의 맨 앞에 ${UNKNOWN_TAG} 를 붙인 뒤 담당자에게 전달하겠다고 안내한다.`,
-    '',
-    '--- 자료 ---',
-    knowledge,
-  ].filter(Boolean).join('\n');
-
-  const matched = pickDocs(question, d.docs, 1).filter((x) =>
-    (x.title + ' ' + x.body).toLowerCase().split(/\s+/).some((w) =>
-      (question.toLowerCase().match(/[가-힣a-z0-9]{2,}/g) || []).some((q) => w.includes(q))));
-
-  const r = await ai.chat(
-    [{ role: 'system', content: system }, { role: 'user', content: question }],
-    { settings: s, mock: mockReply(question, matched), temperature: 0.3, maxTokens: 600 },
+const cookies = (req) =>
+  Object.fromEntries(
+    (req.headers.cookie || '').split(';').map((c) => {
+      const i = c.indexOf('=');
+      return i < 0 ? ['', ''] : [c.slice(0, i).trim(), c.slice(i + 1)];
+    }),
   );
-  if (!r.ok) return { text: r.error, unknown: false, mocked: false };
+const host = (req) => String(req.headers['x-forwarded-host'] || req.headers.host || '');
+const isHttps = (req) =>
+  String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim() === 'https';
+const origin = (req) => `${isHttps(req) ? 'https' : 'http'}://${host(req).replace(/[^\w.:[\]-]/g, '')}`;
+const sameOrigin = (req) => {
+  try {
+    return new URL(req.headers.origin).host === host(req);
+  } catch {
+    return false;
+  }
+};
+const ipOf = (req) =>
+  String(
+    req.headers['x-real-ip'] ||
+      String(req.headers['x-forwarded-for'] || '')
+        .split(',')
+        .pop() ||
+      req.socket.remoteAddress ||
+      '',
+  ).trim();
 
-  /* 샘플 모드에서도 자료가 없으면 '답하지 못한 질문'으로 남긴다 — 루프가 그대로 보인다 */
-  const unknown = r.content.startsWith(UNKNOWN_TAG) || (r.mocked && matched.length === 0);
-  return { text: r.content.replace(UNKNOWN_TAG, '').trim(), unknown, mocked: r.mocked,
-           sources: unknown ? [] : matched.map((x) => x.title) };
+/* 같은 곳에서 너무 자주 보내면 잠시 막습니다 */
+const counts = new Map();
+function often(key, max, ms) {
+  const t = Date.now();
+  const c = counts.get(key);
+  if (counts.size > 5000) counts.clear();
+  if (!c || c.until < t) {
+    counts.set(key, { n: 1, until: t + ms });
+    return false;
+  }
+  c.n += 1;
+  return c.n > max;
+}
+const MIN = 60000;
+
+/* ── 로그인 ── */
+const same = (a, b) => {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const sign = (v) =>
+  crypto
+    .createHmac('sha256', conf().secret)
+    .update(`${v}.${conf().admin_pw_hash}`)
+    .digest('hex'); /* 비밀번호를 바꾸면 전에 로그인한 곳은 모두 풀립니다 */
+const isAdmin = (req) => {
+  const [exp, mac] = String(cookies(req).sid || '').split('.');
+  return Boolean(claimed() && exp && mac && same(sign(exp), mac) && Number(exp) > Date.now());
+};
+/** 로그인한 것으로 하고 쿠키를 만듭니다. 문자에 넣을 우리 주소도 이때 적어 둡니다 */
+function enter(req) {
+  if (conf().base_url !== origin(req)) {
+    conf().base_url = origin(req);
+    save();
+  }
+  const exp = String(Date.now() + 14 * 86400000);
+  return {
+    'Set-Cookie': `sid=${exp}.${sign(exp)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=1209600${isHttps(req) ? '; Secure' : ''}`,
+  };
+}
+async function login(req, res) {
+  const b = await readForm(req);
+  const key = `login ${ipOf(req)}`;
+  const c = counts.get(key);
+  if (!sameOrigin(req)) return html(res, pages.login('새로고침한 뒤 다시 해 주세요.'), 403);
+  if (c && c.until > Date.now() && c.n >= 5)
+    return html(res, pages.login('여러 번 틀려서 잠시 막았습니다. 10분 뒤에 다시 해 주세요.'), 429);
+  if (!same(settings.hash(b.password || '', conf().admin_pw_salt), conf().admin_pw_hash)) {
+    often(key, 5, 10 * MIN);
+    return html(res, pages.login('비밀번호가 맞지 않습니다.'), 401);
+  }
+  counts.delete(key);
+  return go(res, started() ? '/admin' : '/start', enter(req));
 }
 
-/* ── 상담 화면 ─────────────────────────────────────────── */
-const CHAT_CSS = `
-/* 중앙 한 컬럼 — AI 어시스턴트의 표준 구성: 인사 → 입력 → 제안 칩 → 근거 */
-.chat{max-width:820px;margin:0 auto;padding:var(--s6) var(--s5) var(--s8)}
-.chat-col{display:block}
-.hello{text-align:center;padding:var(--s8) 0 var(--s5)}
-.hello-role{font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;color:var(--ink-3);
-  text-transform:uppercase;margin-bottom:var(--s3)}
-.hello h2{font-size:clamp(1.6rem,1.1rem + 2vw,2.3rem);font-weight:700;letter-spacing:-.02em;line-height:1.3}
-.docs-src{margin-top:var(--s7);padding-top:var(--s5);border-top:1px solid var(--line-2)}
-
-.chat-head{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s4);
-  padding-bottom:var(--s4);border-bottom:1px solid var(--line);margin-bottom:var(--s2);flex-wrap:wrap}
-.chat-name{font-size:1.05rem;font-weight:750;letter-spacing:-.01em}
-.chat-role{font-size:var(--fs-xs);color:var(--ink-3);margin-top:2px}
-.chat-stats{display:flex;gap:var(--s6);text-align:right}
-.chat-stat b{display:block;font-family:var(--mono);font-size:1.25rem;font-weight:500;letter-spacing:-.02em}
-.chat-stat span{font-size:var(--fs-xs);color:var(--ink-3)}
-
-.turn{padding:var(--s5) 0;border-bottom:1px solid var(--line-2)}
-.turn-who{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin-bottom:var(--s2)}
-.turn-who .num{letter-spacing:0}
-.turn-body{font-size:var(--fs-body);line-height:1.75;white-space:pre-wrap;word-break:break-word}
-.turn.me .turn-body{font-weight:650}
-
-/* 근거 각주 — 이 템플릿의 시그니처 */
-.src{display:inline-flex;align-items:center;gap:8px;margin-top:var(--s3);
-  font-family:var(--mono);font-size:.72rem;color:var(--accent);
-  border:1px solid var(--edge);padding:5px 10px;background:var(--wash)}
-.src i{font-style:normal;font-weight:700}
-.src-none{margin-top:var(--s3);border:1px solid #e6cf9a;background:var(--warn-bg);padding:var(--s3) var(--s4)}
-.src-none b{display:block;font-family:var(--mono);font-size:.72rem;letter-spacing:.06em;color:var(--warn)}
-.src-none p{margin:4px 0 0;font-size:var(--fs-xs);color:var(--ink-2)}
-
-.composer{padding-top:var(--s5)}
-.composer form{display:flex;gap:var(--s2)}
-.composer input[name=q],.composer textarea{flex:1;min-height:52px;max-height:160px;resize:none;border:2px solid var(--ink);border-radius:0;background:#fff}
-.composer .btn{min-height:52px;flex:none;border-radius:0}
-.chat-foot{font-family:var(--mono);font-size:.7rem;color:var(--ink-3);margin-top:var(--s2);letter-spacing:.02em}
-.typing{display:inline-flex;gap:4px;align-items:center}
-.typing i{width:6px;height:6px;border-radius:999px;background:var(--ink-3);animation:blink 1.2s infinite}
-.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
-@keyframes blink{0%,60%,100%{opacity:.25}30%{opacity:1}}
-
-/* 오른쪽 레일 — 제안 질문 · 답의 근거가 되는 문서 */
-.rail-h{font-family:var(--mono);font-size:.7rem;letter-spacing:.08em;color:var(--ink-3);margin:0 0 var(--s3)}
-.chat-rail>div+div{margin-top:var(--s6)}
-.starter-list{display:grid;gap:0;border-top:1px solid var(--line)}
-.starter{display:block;width:100%;min-height:44px;padding:var(--s3) var(--s2);text-align:left;
-  background:transparent;border:0;border-bottom:1px solid var(--line);font:inherit;
-  font-size:var(--fs-sm);color:var(--ink);cursor:pointer}
-.starter:hover{background:var(--wash)}
-.doc-list{border-top:1px solid var(--line)}
-.doc-row{display:flex;justify-content:space-between;gap:var(--s3);padding:var(--s3) var(--s2);
-  border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
-.doc-row span{color:var(--ink-3);font-family:var(--mono);font-size:.7rem;white-space:nowrap}
-`;
-
-/* 스크립트가 없어도 눌리게 — 각 제안은 그 질문을 담은 진짜 폼이다 */
-function starterBlock(s) {
-  const list = String(s.starters || '').split('\n').map((v) => v.trim()).filter(Boolean).slice(0, 4);
-  if (!list.length) return '';
-  return `<div id="starters">
-  <p class="rail-h">이런 걸 물어보실 수 있어요</p>
-  <div class="starter-list">${list.map((q) => `<form method="POST" action="/chat">
-    <input type="hidden" name="q" value="${esc(q)}">
-    <button class="starter" type="submit">${esc(q)}</button>
-  </form>`).join('')}</div>
-</div>`;
-}
-
-function pageChat(history = [], note) {
-  const d0 = db(); const s = d0.settings;
-  const bots = d0.messages.filter((m) => m.role === 'assistant');
-  const rate = bots.length ? Math.round((bots.filter((m) => !m.unknown).length / bots.length) * 100) : null;
-  const daysAgo = (iso) => {
-    const dd = Math.round((Date.now() - new Date(iso || 0)) / 86400000);
-    return dd <= 0 ? '오늘' : `${dd}일 전`;
-  };
-  const hhmm = (iso) => (iso ? String(iso).slice(11, 16) : '');
-  const greeting = s.greeting || '안녕하세요! 무엇을 도와드릴까요?';
-
-  const turn = (m) => {
-    const who = m.role === 'user' ? '고객' : '상담원';
-    const t = m.at ? ` · <span class="num">${hhmm(m.at)}</span>` : '';
-    let foot = '';
-    if (m.role === 'assistant') {
-      if (m.unknown) {
-        foot = `<div class="src-none"><b>근거 없음 · 미답변으로 기록</b>
-          <p>이 내용이 지식 문서에 없습니다. 관리자 화면에 이 질문이 쌓입니다.</p></div>`;
-      } else if (m.sources && m.sources.length) {
-        const meta = m.sources.map((t2, i2) => {
-          const doc = d0.docs.find((x) => x.title === t2);
-          return `<i>${i2 + 1}</i> ${esc(t2)}${doc ? ` · ${daysAgo(doc.updated_at)} 갱신` : ''}`;
-        }).join(' &nbsp; ');
-        foot = `<div><span class="src">${meta}</span></div>`;
-      }
-    }
-    return `<div class="turn ${m.role === 'user' ? 'me' : ''}">
-      <div class="turn-who">${who}${t}</div>
-      <div class="turn-body">${esc(m.content)}</div>${foot}
-    </div>`;
-  };
-
-  return layout(`${s.biz_name || 'AI'} 상담`, `
-<div class="chat">
-  <header class="chat-head">
-    <div><h1 class="chat-name">${esc(s.biz_name || 'AI 상담')}</h1>
-      <div class="chat-role">${esc(s.persona_role || '이용 안내')}</div></div>
-    <div class="chat-stats">
-      ${rate !== null ? `<div class="chat-stat"><b>${rate}%</b><span>30일 답변율</span></div>` : ''}
-      <div class="chat-stat"><b>${d0.docs.length}</b><span>연결된 문서</span></div>
-    </div>
-  </header>
-
-  <div class="chat-col">
-    ${history.length ? '' : `<div class="hello" id="hello">
-      <p class="hello-role">${esc(s.persona_role || '이용 안내')}</p>
-      <h2>${esc(greeting)}</h2>
-    </div>`}
-    <div id="log">${history.map(turn).join('')}</div>
-    ${note ? `<p class="hint">${esc(note)}</p>` : ''}
-    <div class="composer">
-      <form method="POST" action="/chat" id="f">
-        <textarea name="q" id="q" placeholder="궁금한 점을 적어 주세요" required rows="1"
-          aria-label="질문 입력"></textarea>
-        <button class="btn btn-primary" type="submit" id="send">보내기</button>
-      </form>
-      ${history.length ? '' : starterBlock(s)}
-      <p class="chat-foot">Enter 로 전송 · 답변은 연결된 문서 안에서만 만들어집니다</p>
-      <p class="hint" style="margin-top:var(--s2)">AI가 답합니다. 정확한 확인이 필요하면 담당자에게 문의해 주세요.</p>
-    </div>
-    <section class="docs-src">
-      <p class="rail-h">답의 근거가 되는 문서</p>
-      <div class="doc-list">${d0.docs.map((doc) =>
-    `<div class="doc-row">${esc(doc.title)}<span>${daysAgo(doc.updated_at)}</span></div>`).join('')}</div>
-    </section>
-  </div>
-</div>
-<script>
-/* 스크립트가 없어도 폼 전송으로 동작한다. 여기서는 화면 전환 없이 주고받게만 한다. */
-(function(){
-  var f=document.getElementById('f'),q=document.getElementById('q'),
-      log=document.getElementById('log'),send=document.getElementById('send');
-  if(!f) return;
-  function add(text,me){
-    var d=document.createElement('div');d.className='turn'+(me?' me':'');
-    var w=document.createElement('div');w.className='turn-who';w.textContent=me?'고객':'상담원';
-    var b=document.createElement('div');b.className='turn-body';b.textContent=text;
-    d.appendChild(w);d.appendChild(b);log.appendChild(d);
-    d.scrollIntoView({block:'end'});return d;}
-  q.addEventListener('input',function(){q.style.height='auto';q.style.height=Math.min(q.scrollHeight,160)+'px';});
-  q.addEventListener('keydown',function(e){
-    if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();f.requestSubmit();}});
-  f.addEventListener('submit',function(e){
-    e.preventDefault();
-    var text=q.value.trim(); if(!text) return;
-    var hi=document.getElementById('hello'); if(hi) hi.remove();
-    var st=document.getElementById('starters'); if(st) st.remove();
-    add(text,true); q.value=''; q.style.height='auto';
-    send.disabled=true;
-    var wait=add('',false), body=wait.querySelector('.turn-body');
-    body.innerHTML='<span class="typing"><i></i><i></i><i></i></span>';
-    fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({q:text})})
-      .then(function(r){return r.json();})
-      .then(function(d){body.textContent=d.text||'답을 가져오지 못했습니다.';
-        if(d.unknown){
-          var nb=document.createElement('div');nb.className='src-none';
-          nb.innerHTML='<b>근거 없음 · 미답변으로 기록</b><p>이 내용이 지식 문서에 없습니다. 관리자 화면에 이 질문이 쌓입니다.</p>';
-          wait.appendChild(nb);
-        } else if(d.sources&&d.sources.length){
-          var sp=document.createElement('span');sp.className='src';
-          sp.textContent=d.sources.map(function(t,i){return (i+1)+' '+t;}).join('  ');
-          var wr=document.createElement('div');wr.appendChild(sp);wait.appendChild(wr);
-        }
-        wait.scrollIntoView({block:'end'});})
-      .catch(function(){body.textContent='연결에 문제가 있었습니다. 잠시 후 다시 시도해 주세요.';})
-      .finally(function(){send.disabled=false;q.focus();});
+/** 처음 준비: 예시를 내 것으로 바꿉니다 */
+function begin(req, res, b) {
+  const d = db();
+  const had = claimed();
+  const bad = (m, code = 400) => html(res, pages.start(b, m, had), code);
+  const kind = seed.KINDS[b.kind] ? b.kind : '';
+  const name = items.line(b.org, 40);
+  if (!kind) return bad('어디에서 쓰시는지 골라 주세요.');
+  if (!name) return bad('가게나 회사 이름을 적어 주세요.');
+  if (!had) {
+    if (String(b.password || '').length < 8) return bad('비밀번호는 여덟 글자 이상으로 정해 주세요.');
+    if (b.password !== b.again) return bad('두 번 넣은 비밀번호가 서로 다릅니다.');
+  }
+  const was = seed.KINDS[d.kind].org;
+  const mine = {}; /* 올릴 때 미리 답해 둔 값은 그대로 둡니다 */
+  for (const k of ['role', 'tone', 'greeting']) if (d.org[k] !== was[k]) mine[k] = d.org[k];
+  const list = b.fill === 'empty' ? [] : seed.items(kind, true);
+  Object.assign(d, {
+    kind,
+    cats: [...seed.KINDS[kind].cats],
+    items: list,
+    iid: list.length,
+    convs: [],
+    cid: 0,
+    misses: [],
+    mid: 0,
+    rev: (d.rev || 0) + 1,
+    org: {
+      ...seed.org(kind),
+      ...mine,
+      name,
+      staff: `${name} 담당자`.slice(0, 30),
+      phone: items.line(b.phone, 20),
+      palette: H.PALETTES[b.palette] ? b.palette : seed.KINDS[kind].org.palette,
+    },
   });
-})();
-</script>`, { css: CHAT_CSS, desc: `${s.biz_name || ''} ${s.persona_role || '상담'}` });
+  if (!had) settings.setPassword(b.password);
+  conf().started = new Date().toISOString();
+  demo.clear();
+  save();
+  return go(res, '/admin/answers', enter(req));
 }
 
-/* ── 관리자 ────────────────────────────────────────────── */
-const NAV = [
-  ['/admin', '대화'],
-  ['/admin/knowledge', '지식 문서'],
-  ['/admin/persona', '상담원 설정'],
-  ['/admin/ai', 'AI 설정'],
-];
-const adminPage = (title, body, active) => adminLayout(title, body, active, { nav: NAV, brand: 'AI 상담' });
+/* ── 데이터 고르기: 관리자를 정하기 전에는 방문자마다 자기 몫의 예시를 쓴다 ── */
+function world(req, res, write = false) {
+  if (started()) return db();
+  const key = cookies(req).demo || '';
+  if (!write) return demo.look(key);
+  const r = demo.open(key);
+  if (r.key !== key)
+    res.setHeader(
+      'Set-Cookie',
+      `demo=${r.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=10800${isHttps(req) ? '; Secure' : ''}`,
+    );
+  return r.d;
+}
+/** 바뀐 것을 저장합니다. 예시 화면에서 바꾼 것은 파일에 쓰지 않습니다 */
+const commit = (d) => {
+  d.rev = (d.rev || 0) + 1;
+  if (d === db()) save();
+};
 
-function pageLogin(err) {
-  const first = db().settings.admin_pw_firstshow;
-  return layout('관리자 로그인', `<main style="padding:var(--s7) var(--s5)">
-    <div class="wrap" style="max-width:440px"><div class="card">
-      <h1 class="card-title">관리자 로그인</h1>
-      ${first ? `<div class="note note-warn" style="margin-bottom:var(--s5)">
-        <strong>최초 접속 안내</strong><br>비밀번호는 <strong class="num">${esc(first)}</strong> 입니다.
-        이 안내는 한 번만 표시됩니다.</div>` : ''}
-      ${err ? `<div class="note note-stop" style="margin-bottom:var(--s5)">${esc(err)}</div>` : ''}
-      <form method="POST" action="/admin/login">
-        <div class="field"><label for="pw">비밀번호</label>
-          <input id="pw" type="password" name="password" required autofocus></div>
-        <div style="margin-top:var(--s6)"><button class="btn btn-primary btn-block">로그인</button></div>
-      </form></div></div></main>`);
+/* 상담함을 열어 둔 사람이 있는지. 손님에게 "지금 상담함을 열어 두고 있다"고 말할 때만 씁니다 */
+const watched = new WeakMap();
+const watching = (d) => Date.now() - (watched.get(d) || 0) < 40000;
+
+/* ── 손님 쪽 요청 ── */
+const seen = (d, c, after = 0) => ({
+  token: c.token,
+  msgs: c.msgs.filter((m) => m.id > after).map(desk.guestMsg),
+  want: c.want,
+  staff: c.staff,
+  contact: Boolean(c.phone),
+  watching: watching(d),
+  hours: hours.status(d.org),
+});
+async function guest(req, res, m, p, qs) {
+  const no = (error, code = 400) => json(res, { error }, code);
+  const book = /^\/api\/book\/(\d+)$/.exec(p);
+  if (book && m === 'GET') {
+    const d = world(req, res);
+    const x = items.itemOf(d, book[1]);
+    if (!x || !items.live(d).includes(x)) return no('지금은 없는 자료입니다.', 404);
+    return json(res, { id: x.id, type: x.type, title: x.title, cat: x.cat, up: x.up, parts: sections(x) });
+  }
+  const at = /^\/api\/talk(?:\/([0-9a-f]{32})(?:\/(person|wrong|contact|delete))?)?$/.exec(p);
+  if (!at) return no('없는 주소입니다.', 404);
+  const [, token, act] = at;
+  if (m === 'GET') {
+    const d = world(req, res);
+    const c = desk.byToken(d, token);
+    return c && !act ? json(res, seen(d, c, Number(qs.get('after')) || 0)) : no('없는 상담입니다.', 404);
+  }
+  if (m !== 'POST') return no('없는 주소입니다.', 405);
+  if (!sameOrigin(req)) return no('요청이 온 곳을 확인하지 못했습니다. 새로고침한 뒤 다시 해 주세요.', 403);
+  const b = await readJson(req);
+  if (!b) return no('보낸 내용을 읽지 못했습니다.');
+  if (b.website)
+    return json(res, { token: '', msgs: [], hours: {} }); /* 사람에게 보이지 않는 칸을 채운 것은 받지 않습니다 */
+  const ip = ipOf(req);
+  if (often(`talk ${ip}`, 40, 5 * MIN)) return no('질문이 너무 잦습니다. 잠시 뒤에 다시 적어 주세요.', 429);
+  const d = world(req, res, true);
+
+  if (!token) {
+    /* 첫 질문 */
+    if (!items.clip(b.text, desk.MAX.text) && !items.itemOf(d, b.pick)) return no('궁금한 것을 적어 주세요.');
+    if (often(`new ${ip}`, 30, 60 * MIN)) return no('새 상담을 너무 많이 열었습니다. 잠시 뒤에 다시 해 주세요.', 429);
+    const c = desk.create(d, b.from);
+    const r = await desk.ask(d, c, b, ip);
+    commit(d);
+    return r.error ? no(r.error) : json(res, seen(d, c));
+  }
+  const c = desk.byToken(d, token);
+  if (!c) return no('없는 상담입니다.', 404);
+  const after = Number(b.after) || 0;
+  if (act === 'delete') {
+    desk.drop(d, (x) => x === c);
+    commit(d);
+    return json(res, { ok: true });
+  }
+  let r;
+  if (act === 'person') r = desk.person(d, c, watching(d));
+  else if (act === 'wrong') r = desk.wrong(d, c, b.msg);
+  else if (act === 'contact') {
+    const why = privacy.refuse('leave', b);
+    r = why ? { error: why } : desk.contact(d, c, b, privacy.stamp('leave'));
+  } else r = await desk.ask(d, c, b, ip);
+  if (r.gone) return no('없는 상담입니다.', 404);
+  if (r.error) return no(r.error);
+  commit(d);
+  return json(res, seen(d, c, after));
 }
 
-function pageAdminHome(host) {
+/* ── 관리 화면이 부르는 곳 ── */
+const itemView = (x) => ({
+  id: x.id,
+  type: x.type,
+  cat: x.cat,
+  title: x.title,
+  alts: x.alts,
+  body: x.body,
+  on: x.on,
+  check: x.check,
+  used: x.used,
+  up: x.up,
+});
+const talkView = (d, c) => ({ ...desk.full(c), drafts: message.drafts(c, d.org) });
+/** 왼쪽 목록에 붙는 숫자 */
+const sums = (d) => ({ wait: d.convs.filter((c) => c.want).length, items: d.items.length, missed: missed.total(d) });
+H.useCounts(() => sums(db()));
+
+async function manage(req, res, m, p, qs) {
+  const no = (error, code = 400) => json(res, { error }, code);
+  if (m === 'GET') {
+    const d = world(req, res);
+    if (p === '/api/desk') {
+      if (qs.get('eye') === '1') watched.set(d, Date.now()); /* 화면을 보고 있을 때만 */
+      if (Number(qs.get('rev')) === d.rev) return json(res, { same: true, rev: d.rev });
+      const list = [...d.convs]
+        .sort((a, b) => b.up.localeCompare(a.up))
+        .slice(0, 500)
+        .map(desk.row);
+      return json(res, { rev: d.rev, list, stats: desk.stats(d), counts: sums(d), hours: hours.status(d.org) });
+    }
+    const one = /^\/api\/desk\/(\d+)$/.exec(p);
+    if (one) {
+      const c = desk.byId(d, one[1]);
+      return c ? json(res, talkView(d, c)) : no('없는 상담입니다.', 404);
+    }
+    if (p === '/api/answers') return json(res, { list: d.items.map(itemView), cats: items.cats(d), counts: sums(d) });
+    if (p === '/api/missed')
+      return json(res, {
+        list: missed.groups(d),
+        cats: items.cats(d),
+        titles: d.items.map((x) => ({ id: x.id, title: x.title })),
+        counts: sums(d),
+      });
+    return no('없는 주소입니다.', 404);
+  }
+  if (m !== 'POST') return no('없는 주소입니다.', 405);
+  if (!sameOrigin(req)) return no('요청이 온 곳을 확인하지 못했습니다. 새로고침한 뒤 다시 해 주세요.', 403);
+  if (!started() && often(`demo ${ipOf(req)}`, 200, 10 * MIN)) return no('잠시 뒤에 다시 해 주세요.', 429);
+  if (p === '/api/answers/read') {
+    let buf;
+    try {
+      buf = await raw(req, 1024 * 1024);
+    } catch {
+      return no('파일은 1MB까지 올릴 수 있습니다.', 413);
+    }
+    const r = items.read(String(qs.get('name') || ''), buf);
+    return r.error ? no(r.error) : json(res, r);
+  }
+  const b = await readJson(req);
+  if (!b) return no('보낸 내용을 읽지 못했습니다.');
+  const d = world(req, res, true);
+  const done = (r, more = () => ({})) => {
+    if (r.error) return no(r.error);
+    commit(d);
+    return json(res, { ok: true, ...more(r), counts: sums(d) });
+  };
+
+  if (p === '/api/try') {
+    const q = items.clip(b.q, desk.MAX.text);
+    if (!q) return no('질문을 적어 주세요.');
+    return json(res, await answer.reply(d, q, { who: 'admin', count: false }));
+  }
+  if (p === '/api/answers') {
+    const a = b.act;
+    if (a === 'add') return done(items.add(d, b), (r) => ({ item: itemView(r.item) }));
+    if (a === 'edit') return done(items.edit(d, b.id, b), (r) => ({ item: itemView(r.item) }));
+    if (a === 'drop') return done(items.drop(d, b.id));
+    if (a === 'ok') {
+      const x = items.itemOf(d, b.id);
+      if (x) {
+        x.check = false;
+        x.up = new Date().toISOString();
+      }
+      return done(x ? {} : { error: '없는 자료입니다.' });
+    }
+    if (a === 'okall') {
+      for (const x of d.items)
+        if (x.check) {
+          x.check = false;
+          x.up = new Date().toISOString();
+        }
+      return done({});
+    }
+    if (a === 'import') {
+      const list = (Array.isArray(b.list) ? b.list : []).slice(0, items.MAX.items);
+      let n = 0;
+      let error = '';
+      for (const v of list) {
+        const r = items.add(d, v || {});
+        if (r.error) {
+          error = r.error;
+          break;
+        }
+        n += 1;
+      }
+      return done(n ? {} : { error: error || '넣을 자료가 없습니다.' }, () => ({ n, left: list.length - n }));
+    }
+    return no('모르는 요청입니다.');
+  }
+  if (p === '/api/missed') {
+    if (b.act === 'solve')
+      return done(missed.solve(d, b.ids, b, Boolean(b.send)), (r) => ({ id: r.item.id, sent: r.sent }));
+    if (b.act === 'attach') return done(missed.attach(d, b.ids, b.item), (r) => ({ id: r.item.id }));
+    if (b.act === 'skip') return done(missed.skip(d, b.ids), (r) => r);
+    return no('모르는 요청입니다.');
+  }
+  const at = /^\/api\/desk\/(\d+)\/([a-z]+)$/.exec(p);
+  if (!at) return no('없는 주소입니다.', 404);
+  const c = desk.byId(d, at[1]);
+  if (!c) return no('없는 상담입니다.', 404);
+  const view = () => ({ talk: talkView(d, c) });
+  const act = {
+    reply: () => done(desk.reply(d, c, b.text, b.ref), view),
+    finish: () => done(desk.finish(c, b.done !== false), view),
+    memo: () => {
+      c.memo = items.clip(b.memo, 2000);
+      return done({}, view);
+    },
+    told: () => (message.told(c, b.kind) ? done({}, view) : no('연락처가 없는 상담입니다.')),
+    close: () => {
+      c.token = '';
+      return done({}, view);
+    },
+    drop: () => {
+      desk.drop(d, (x) => x === c);
+      return done({});
+    },
+    find: () => {
+      const q = items.clip(b.q, desk.MAX.text);
+      const r = find(d, q);
+      const seenItem = new Set();
+      const list = [];
+      for (const u of [...r.hits, ...r.pool])
+        if (!seenItem.has(u.item.id)) {
+          seenItem.add(u.item.id);
+          list.push({ id: u.item.id, title: u.item.title, text: u.text });
+        }
+      return json(res, { list: list.slice(0, 4) });
+    },
+    polish: async () => {
+      const t = items.clip(b.text, desk.MAX.reply);
+      if (!t) return no('다듬을 글을 먼저 적어 주세요.');
+      if (often('polish', 60, 60 * MIN)) return no('잠시 뒤에 다시 해 주세요.', 429);
+      const r = started()
+        ? await answer.polish(d, t)
+        : { error: 'AI는 내 것으로 시작한 뒤 설정에서 연결할 수 있습니다.' };
+      return r.error ? no(r.error) : json(res, r);
+    },
+  };
+  return Object.hasOwn(act, at[2]) ? act[at[2]]() : no('없는 주소입니다.', 404);
+}
+
+/* ── 설정과 내려받기 (관리자만) ── */
+const cell = (v) => {
+  const s = String(v ?? '');
+  return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`;
+};
+const csv = (head, rows) => `\ufeff${[head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}`;
+function download(res, p) {
   const d = db();
-  const asked = d.messages.filter((m) => m.role === 'assistant').length;
-  const unknown = d.messages.filter((m) => m.unknown);
-  const answered = asked - unknown.length;
-  const rate = asked ? Math.round((answered / asked) * 100) : 0;
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayConvos = d.convos.filter((c) => String(c.started_at).startsWith(todayStr)).length;
-
-  const gap = unknown.slice(-1)[0];
-  const convRows = [...d.convos].reverse().slice(0, 12).map((c) => {
-    const ms = d.messages.filter((m) => m.conv_id === c.id);
-    const first = ms.find((m) => m.role === 'user');
-    const bot = ms.find((m) => m.role === 'assistant');
-    const miss = ms.some((m) => m.unknown);
-    const srcLbl = miss ? '<span class="pill st-miss">미답변</span>'
-      : (bot && bot.sources && bot.sources.length
-        ? `<span class="pill st-src">${esc(bot.sources[0])} 근거</span>` : '<span class="muted">—</span>');
-    return `<tr>
-      <td><a class="lead-name" href="/admin/conv/${c.id}">${esc((first?.content || '(비어 있음)').slice(0, 40))}</a>
-        <div class="lead-sub">${ms.length}개 메시지 · 대화 #${c.id}</div></td>
-      <td>${srcLbl}</td>
-      <td class="num">${esc(String(c.last_at || '').slice(11, 16))}</td></tr>`;
-  }).join('');
-
-  return adminPage('대화', `
-  <div class="meter">
-    <div><b>${rate}<i>%</i></b><span>답변율 · 30일</span></div>
-    <div><b class="${unknown.length ? 'hot' : ''}">${unknown.length}</b><span>답하지 못한 질문</span></div>
-    <div><b>${todayConvos}</b><span>오늘 대화</span></div>
-    <div><b>${d.docs.length}</b><span>지식 문서</span></div>
-  </div>
-
-  ${gap ? `<div class="gapbar">
-    <div>
-      <b>답하지 못한 질문 ${unknown.length}건 — 문서를 보강하면 다음부터 답합니다</b>
-      <p>${esc(gap.content.slice(0, 80))}</p>
-      <span class="hint num">${esc(String(gap.at || '').slice(5, 16).replace('T', ' '))} · 대화 #${gap.conv_id}</span>
-    </div>
-    <div class="row" style="flex:none">
-      <a class="btn btn-primary" href="/admin/knowledge?draft=${encodeURIComponent(gap.content.slice(0, 120))}">문서에 추가</a>
-      <a class="btn btn-ghost" href="/admin/conv/${gap.conv_id}">대화 보기</a>
-    </div>
-  </div>` : `<div class="note note-ok">답하지 못한 질문이 없습니다. 모든 질문에 답했습니다.</div>`}
-
-  <div class="card"><h2 class="card-title">최근 대화</h2>
-    ${convRows ? `<div class="tablewrap"><table>
-      <tr><th>첫 질문</th><th>근거</th><th>마지막</th></tr>${convRows}</table></div>`
-      : empty('아직 대화가 없습니다', '상담 화면 주소를 공유하면 대화가 여기 쌓입니다.')}
-    </div>
-
-  <div class="card"><h2 class="card-title">사이트에 붙이기</h2>
-    <p class="hint" style="margin:0 0 var(--s4)">우리 웹사이트 아무 페이지에나 아래 한 줄을 넣으면
-      오른쪽 아래에 상담 버튼이 생깁니다.</p>
-    <div class="field"><label for="em1">스크립트 한 줄 (권장)</label>
-      <input id="em1" readonly onclick="this.select()"
-        value="&lt;script src=&quot;https://${esc(host)}/embed.js&quot; async&gt;&lt;/script&gt;"></div>
-    <div class="field"><label for="em2">iframe 으로 직접 넣기</label>
-      <input id="em2" readonly onclick="this.select()"
-        value="&lt;iframe src=&quot;https://${esc(host)}/&quot; style=&quot;width:380px;height:560px;border:0;border-radius:20px&quot; title=&quot;상담&quot;&gt;&lt;/iframe&gt;"></div>
-  </div>`, '/admin');
+  const day = hours.today();
+  if (p === '/admin/answers.csv')
+    return file(
+      res,
+      'text/csv',
+      `answers-${day}.csv`,
+      csv(
+        ['질문', '답', '분류', '비슷한 표현'],
+        d.items.map((x) => [x.title, x.body, x.cat, x.alts.join('\n')]),
+      ),
+    );
+  if (p === '/admin/talks.csv') {
+    const who = { guest: '손님', bot: '자료', staff: '담당자' };
+    const time = (iso) => {
+      const k = hours.kst(Date.parse(iso));
+      return `${k.date} ${k.time}`;
+    };
+    return file(
+      res,
+      'text/csv',
+      `talks-${day}.csv`,
+      csv(
+        ['상담', '이름', '연락처', '시각', '말한 사람', '글', '근거'],
+        d.convs.flatMap((c) =>
+          c.msgs.map((x) => [
+            c.id,
+            c.name,
+            c.phone,
+            time(x.at),
+            who[x.who],
+            x.text,
+            (x.refs || []).map((r) => r.title).join(', '),
+          ]),
+        ),
+      ),
+    );
+  }
+  const { admin_pw_hash, admin_pw_salt, secret, llm_api_key, ...rest } = conf();
+  return file(
+    res,
+    'application/json',
+    `ai-chat-${day}.json`,
+    JSON.stringify({ ...d, settings: rest, convs: d.convs.map(({ token, ...c }) => c) }, null, 2),
+  );
+}
+async function setting(req, res, m, p) {
+  if (['/admin/backup.json', '/admin/answers.csv', '/admin/talks.csv'].includes(p) && m === 'GET')
+    return download(res, p);
+  if (p === '/admin/settings/widget/preview' && m === 'GET') return html(res, pages.preview(), 200, "'self'");
+  if (m === 'POST' && !sameOrigin(req))
+    return html(res, pages.lost('새로고침한 뒤 다시 해 주세요', '요청이 온 곳을 확인하지 못했습니다.'), 403);
+  const b = m === 'POST' ? await readForm(req) : {};
+  const o = origin(req);
+  if (p === '/admin/privacy' || p.startsWith('/admin/privacy/')) {
+    const out = privacy.handle(m, p, b);
+    return out ? (out.to ? go(res, out.to) : html(res, out)) : html(res, pages.lost(), 404);
+  }
+  if (m === 'GET') {
+    const v = {
+      '/admin/settings': settings.shop,
+      '/admin/settings/hours': settings.hours,
+      '/admin/settings/widget': () => settings.widget(o),
+      '/admin/settings/ai': settings.aiPage,
+      '/admin/settings/data': settings.data,
+    }[p];
+    return v ? html(res, v()) : html(res, pages.lost(), 404);
+  }
+  const act = {
+    '/admin/settings': () => html(res, settings.saveShop(b)),
+    '/admin/settings/hours': () => {
+      const r = settings.saveHours(b);
+      return html(res, settings.hours(r.error ? '' : '저장했습니다.', r.error), r.error ? 400 : 200);
+    },
+    '/admin/settings/widget': () => {
+      const r = settings.saveWidget(b);
+      return html(
+        res,
+        settings.widget(o, r.error ? '' : '저장했습니다.', r.error, r.error ? b.sites : undefined),
+        r.error ? 400 : 200,
+      );
+    },
+    '/admin/settings/ai': () => {
+      const e = settings.keepAi(b);
+      return html(res, settings.aiPage(e ? '' : '저장했습니다.', e), e ? 400 : 200);
+    },
+    '/admin/settings/ai/test': async () => {
+      const e = settings.keepAi(b);
+      if (e) return html(res, settings.aiPage('', e), 400);
+      const r = await ai.testConnection(conf());
+      return html(res, r.ok ? settings.aiPage(r.message) : settings.aiPage('', r.message));
+    },
+    '/admin/settings/password': () => {
+      if (!same(settings.hash(b.old || '', conf().admin_pw_salt), conf().admin_pw_hash))
+        return html(res, settings.data('', '지금 비밀번호가 맞지 않습니다.'), 400);
+      if (String(b.password || '').length < 8 || b.password !== b.again)
+        return html(res, settings.data('', '새 비밀번호는 여덟 글자 이상으로, 두 번 똑같이 적어 주세요.'), 400);
+      settings.setPassword(b.password);
+      save();
+      res.setHeader('Set-Cookie', enter(req)['Set-Cookie']);
+      return html(res, settings.data('비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다.'));
+    },
+  }[p];
+  return act ? act() : html(res, pages.lost(), 404);
 }
 
-function pageConv(id) {
+/* ── 다른 사이트에 붙는 버튼 ── */
+const PUBLIC = path.join(__dirname, 'public');
+const WIDGET = fs.readFileSync(path.join(PUBLIC, 'widget.js'), 'utf8');
+function widgetJs(res) {
   const d = db();
-  const c = d.convos.find((x) => x.id === Number(id));
-  if (!c) return adminPage('대화', `<div class="card">${empty('대화를 찾을 수 없습니다', '목록에서 다시 선택해 주세요.')}</div>`, '/admin');
-  const ms = d.messages.filter((m) => m.conv_id === c.id);
-  return adminPage('대화 기록', `
-  <p><a href="/admin">← 대화 목록</a></p>
-  <div class="card"><h2 class="card-title">대화 기록</h2>
-    ${ms.map((m) => `<div style="padding:var(--s4) 0;border-top:1px solid var(--line-2)">
-      <div class="lead-sub">${m.role === 'user' ? '고객' : '상담원'} · ${esc(m.at.slice(0, 16).replace('T', ' '))}
-        ${m.unknown ? '<span class="pill pill-pending">미답변</span>' : ''}</div>
-      <div style="margin-top:var(--s2);white-space:pre-wrap">${esc(m.content)}</div></div>`).join('')}
-  </div>`, '/admin');
+  const p = H.paletteOf(d.org);
+  const o = {
+    label: d.widget.label,
+    side: d.widget.side,
+    color: p.accent,
+    title: `${d.org.name} 상담 창`,
+    sites: d.widget.sites,
+  };
+  res.writeHead(200, {
+    'Content-Type': 'text/javascript; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(WIDGET.replace('/*CONFIG*/ {}', () => JSON.stringify(o).replace(/</g, '\\u003c')));
 }
 
-function pageKnowledge(msg, draft) {
-  const d = db();
-  const rows = d.docs.map((x) => `<div class="card" style="padding:var(--s5)">
-    <form method="POST" action="/admin/knowledge">
-      <input type="hidden" name="id" value="${x.id}">
-      <div class="field"><label for="t${x.id}">제목</label>
-        <input id="t${x.id}" name="title" value="${esc(x.title)}" required></div>
-      <div class="field"><label for="b${x.id}">내용</label>
-        <textarea id="b${x.id}" name="body" style="min-height:130px">${esc(x.body)}</textarea></div>
-      <div class="row" style="margin-top:var(--s4)">
-        <button class="btn btn-sm btn-primary">저장</button>
-        <button class="btn btn-sm btn-danger" formaction="/admin/knowledge/delete">삭제</button>
-        <span class="muted" style="font-size:var(--fs-xs);margin-left:auto">
-          인용 ${x.uses || 0}회 · 수정 ${esc(x.updated_at.slice(0, 10))}</span>
-      </div>
-    </form></div>`).join('');
-
-  return adminPage('지식 문서', `
-  ${msg ? `<div class="note note-ok">${esc(msg)}</div>` : ''}
-  <div class="note note-warn">상담원은 <strong>여기 적힌 내용 안에서만</strong> 답합니다.
-    자료에 없으면 지어내지 않고 "답하지 못한 질문"으로 남깁니다.</div>
-  ${rows || `<div class="card">${empty('지식 문서가 없습니다', '아래에서 첫 문서를 추가해 보세요.')}</div>`}
-  <div class="card"${draft ? ' id="new"' : ''}><h2 class="card-title">문서 추가</h2>
-    ${draft ? `<div class="note note-warn" style="margin-bottom:var(--s4)"><strong>미답변에서 넘어왔습니다.</strong>
-      질문: "${esc(draft)}" — 이 질문에 답이 될 내용을 적어 주세요.</div>` : ''}
-    <form method="POST" action="/admin/knowledge">
-      <div class="field"><label for="nt">제목</label>
-        <input id="nt" name="title" placeholder="예: 환불 규정" required></div>
-      <div class="field"><label for="nb">내용</label>
-        <textarea id="nb" name="body" style="min-height:130px"
-          placeholder="상담원이 답변에 사용할 내용을 붙여넣으세요.">${draft ? esc('질문: ' + draft + '\n답: ') : ''}</textarea></div>
-      <div style="margin-top:var(--s5)"><button class="btn btn-primary">추가</button></div>
-    </form></div>`, '/admin/knowledge');
-}
-
-function pagePersona(msg) {
-  const s = db().settings;
-  return adminPage('상담원 설정', `
-  ${msg ? `<div class="note note-ok">${esc(msg)}</div>` : ''}
-  <div class="card"><h2 class="card-title">상담원 설정</h2>
-  <form method="POST" action="/admin/persona">
-    <div class="grid2">
-      <div class="field"><label for="bn">상호·서비스 이름</label>
-        <input id="bn" name="biz_name" value="${esc(s.biz_name || '')}"></div>
-      <div class="field"><label for="pr">무엇을 안내하나요</label>
-        <input id="pr" name="persona_role" value="${esc(s.persona_role || '')}" placeholder="예: 예약 안내"></div>
-    </div>
-    <div class="field"><label for="tn">말투</label>
-      <select id="tn" name="tone">
-        ${['정중하게', '편하게', '간결하게'].map((v) =>
-          `<option${s.tone === v ? ' selected' : ''}>${v}</option>`).join('')}
-      </select></div>
-    <div class="field"><label for="gr">첫 인사말</label>
-      <input id="gr" name="greeting" value="${esc(s.greeting || '')}"></div>
-    <div class="field"><label for="st">제안 질문</label>
-      <textarea id="st" name="starters" rows="3">${esc(s.starters || '')}</textarea>
-      <p class="hint">한 줄에 하나. 빈 대화창에 버튼으로 놓입니다. 최대 4개까지 보입니다.</p></div>
-    <div class="field"><label for="bd">언급하지 않을 내용</label>
-      <input id="bd" name="banned" value="${esc(s.banned || '')}" placeholder="예: 경쟁사 이름, 정확한 가격">
-      <div class="hint">쉼표로 구분해 적으면 답변에서 피합니다.</div></div>
-    <div style="margin-top:var(--s5)"><button class="btn btn-primary">저장</button></div>
-  </form></div>`, '/admin/persona');
-}
-
-function pageAI(msg, err) {
-  const s = db().settings;
-  const cfg = ai.resolveConfig(s);
-  const fromEnv = Boolean(process.env.LLM_API_KEY);
-  return adminPage('AI 설정', `
-  ${msg ? `<div class="note note-ok">${esc(msg)}</div>` : ''}
-  ${err ? `<div class="note note-stop">${esc(err)}</div>` : ''}
-  ${!ai.isConfigured(cfg) ? `<div class="note note-warn">
-    <strong>지금은 샘플 응답으로 동작합니다.</strong> API 키를 넣으면 실제 AI가 답합니다.</div>` : ''}
-  <div class="card"><h2 class="card-title">AI 설정</h2>
-  <form method="POST" action="/admin/ai">
-    <div class="field"><label for="pv">프로바이더</label>
-      <select id="pv" name="preset">
-        <option value="cafe24"${ai.isCafe24Router(cfg) ? ' selected' : ''}>카페24 LLM Router (권장)</option>
-        <option value="openai"${cfg.baseUrl.includes('api.openai.com') ? ' selected' : ''}>OpenAI</option>
-        <option value="custom">직접 입력</option>
-      </select>
-      <div class="hint">키 하나로 100여 개 모델을 씁니다. 선불 크레딧을 충전해 사용합니다.
-        · <a href="https://llm-router.cafe24.com/keys" target="_blank" rel="noopener">키 발급받기</a></div>
-    </div>
-    <div class="field"><label for="ak">API 키</label>
-      <input id="ak" type="password" name="llm_api_key" autocomplete="off"
-        placeholder="${s.llm_api_key || fromEnv ? '설정됨 — 바꿀 때만 입력하세요' : 'sk-cafe24-...'}">
-      <div class="hint">${fromEnv ? '지금은 <b>환경변수</b>의 키를 쓰고 있습니다.' : '입력한 키는 저장 후 다시 표시되지 않습니다.'}</div>
-    </div>
-    <div class="grid2">
-      <div class="field"><label for="bu">Base URL</label>
-        <input id="bu" name="llm_base_url" value="${esc(s.llm_base_url || '')}" placeholder="${esc(ai.DEFAULTS.baseUrl)}"></div>
-      <div class="field"><label for="md">모델</label>
-        <input id="md" name="llm_model" value="${esc(s.llm_model || '')}" placeholder="${esc(ai.DEFAULTS.model)}"></div>
-    </div>
-    <div class="row" style="margin-top:var(--s5)">
-      <button class="btn btn-primary">저장</button>
-      <button class="btn btn-ghost" formaction="/admin/ai/test">연결 테스트</button>
-    </div>
-  </form>
-  <p class="hint" style="margin-top:var(--s5)">지금 적용값 — <code>${esc(cfg.baseUrl)}</code> ·
-    모델 <code>${esc(cfg.model)}</code> · 키 ${ai.isConfigured(cfg) ? '설정됨' : '<b>없음 (샘플 응답)</b>'}</p>
-  </div>`, '/admin/ai');
-}
-
-/* ── 라우팅 ───────────────────────────────────────────── */
+/* ── 길 나누기 ── */
+const FILES = {
+  '/app.css': 'text/css',
+  '/talk.css': 'text/css',
+  '/ui.js': 'text/javascript',
+  '/form.js': 'text/javascript',
+  '/talk.js': 'text/javascript',
+  '/desk.js': 'text/javascript',
+  '/items.js': 'text/javascript',
+  '/missed.js': 'text/javascript',
+};
 async function route(req, res) {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   const m = req.method === 'HEAD' ? 'GET' : req.method;
-  const d = db();
-
-  if (m === 'GET' && p === '/') return html(res, pageChat());
-  /* 임베드 위젯 — 고객사 사이트에 <script> 한 줄로 붙는다 */
-  if (m === 'GET' && p === '/embed.js') {
-    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8',
-      'Cache-Control': 'public, max-age=3600' });
-    return res.end(EMBED_JS);
+  const qs = url.searchParams;
+  if (p === '/health') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    return res.end('ok');
   }
-
-  if (m === 'POST' && p === '/chat') {
-    const b = await readBody(req);
-    const q = String(b.q || '').trim();
-    if (!q) return json(res, { text: '질문을 입력해 주세요.' });
-
-    const now = new Date().toISOString();
-    const conv = { id: nextId(d.convos), started_at: now, last_at: now };
-    d.convos.push(conv);
-    d.messages.push({ id: nextId(d.messages), conv_id: conv.id, role: 'user', content: q, at: now, unknown: false });
-
-    const a = await answer(q);
-    conv.last_at = new Date().toISOString();
-    d.messages.push({ id: nextId(d.messages), conv_id: conv.id, role: 'assistant',
-      content: a.text, at: conv.last_at, unknown: a.unknown, sources: a.sources || [] });
-    for (const t of a.sources || []) {
-      const doc = d.docs.find((x) => x.title === t);
-      if (doc) doc.uses = (doc.uses || 0) + 1;
-    }
-    if (d.messages.length > 2000) d.messages.splice(0, d.messages.length - 2000);
-    save();
-
-    const wantsJson = (req.headers['content-type'] || '').includes('application/json');
-    if (wantsJson) return json(res, { text: a.text, unknown: a.unknown, sources: a.sources || [] });
-    return html(res, pageChat([{ role: 'user', content: q },
-      { role: 'assistant', content: a.text, unknown: a.unknown, sources: a.sources }]));
+  if (tour.closed(req, res, p)) return undefined;
+  if (FILES[p]) {
+    res.writeHead(200, {
+      'Content-Type': `${FILES[p]}; charset=utf-8`,
+      'Cache-Control': qs.get('v') === H.VER ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    return fs.createReadStream(path.join(PUBLIC, p.slice(1))).pipe(res);
   }
+  if (p === '/widget.js') return widgetJs(res);
+  if (p.startsWith('/api/talk') || p.startsWith('/api/book')) return guest(req, res, m, p, qs);
 
-  if (p === '/admin/login') {
-    if (m === 'GET') return html(res, pageLogin());
-    const b = await readBody(req);
-    if (!checkPassword(b.password || '')) return html(res, pageLogin('비밀번호가 올바르지 않습니다.'));
-    if (d.settings.admin_pw_firstshow) { delete d.settings.admin_pw_firstshow; save(); }
-    res.writeHead(302, { Location: '/admin', 'Set-Cookie': `sid=ok.${sign('ok')}; HttpOnly; SameSite=Lax; Path=/` });
-    return res.end();
-  }
-  if (p === '/admin/logout') {
-    res.writeHead(302, { Location: '/admin/login', 'Set-Cookie': 'sid=; Max-Age=0; Path=/' });
-    return res.end();
-  }
-
-  if (p.startsWith('/admin')) {
-    if (!isAdmin(req)) return redirect(res, '/admin/login');
-    /* 데이터 백업 — 재배포로 사라지기 전의 유일한 구제 수단 */
-    if (p === '/admin/backup') {
-      res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="backup-ai-chat-${new Date().toISOString().slice(0, 10)}.json"`,
-      });
-      return res.end(JSON.stringify(db(), null, 2));
-    }
-
-
-    if (m === 'GET' && p === '/admin') return html(res, pageAdminHome(req.headers.host || '내주소'));
-    if (m === 'GET' && p.startsWith('/admin/conv/')) return html(res, pageConv(p.split('/')[3]));
-
-    if (p === '/admin/knowledge') {
-      if (m === 'GET') return html(res, pageKnowledge(null, u.searchParams.get('draft')));
-      const b = await readBody(req);
-      const title = (b.title || '').trim();
-      if (!title) return html(res, pageKnowledge('제목을 입력해 주세요.'));
-      if (b.id) {
-        const doc = d.docs.find((x) => x.id === Number(b.id));
-        if (doc) { doc.title = title; doc.body = b.body || ''; doc.updated_at = new Date().toISOString(); }
-      } else {
-        d.docs.push({ id: nextId(d.docs), title, body: b.body || '', updated_at: new Date().toISOString() });
-      }
-      save();
-      return html(res, pageKnowledge('저장했습니다.'));
-    }
-    if (m === 'POST' && p === '/admin/knowledge/delete') {
-      const b = await readBody(req);
-      const i = d.docs.findIndex((x) => x.id === Number(b.id));
-      if (i >= 0) { d.docs.splice(i, 1); save(); }
-      return html(res, pageKnowledge('삭제했습니다.'));
-    }
-
-    if (p === '/admin/persona') {
-      if (m === 'GET') return html(res, pagePersona());
-      const b = await readBody(req);
-      Object.assign(d.settings, {
-        biz_name: b.biz_name || '', persona_role: b.persona_role || '',
-        tone: b.tone || '정중하게', greeting: b.greeting || '', banned: b.banned || '',
-        starters: b.starters || '',
-      });
-      save();
-      return html(res, pagePersona('저장했습니다.'));
-    }
-
-    if (p === '/admin/ai') {
-      if (m === 'GET') return html(res, pageAI());
-      const b = await readBody(req);
-      if (b.preset === 'cafe24') d.settings.llm_base_url = '';
-      else if (b.preset === 'openai') d.settings.llm_base_url = 'https://api.openai.com/v1';
-      else if (b.llm_base_url) d.settings.llm_base_url = b.llm_base_url.trim();
-      if ((b.llm_api_key || '').trim()) d.settings.llm_api_key = b.llm_api_key.trim();
-      d.settings.llm_model = (b.llm_model || '').trim();
-      save();
-      return html(res, pageAI('저장했습니다.'));
-    }
-    if (m === 'POST' && p === '/admin/ai/test') {
-      const r = await ai.testConnection(d.settings);
-      return html(res, r.ok ? pageAI(r.message) : pageAI(null, r.message));
+  /* 손님 화면 */
+  const show = !started();
+  if (m === 'GET') {
+    if (p === '/') return html(res, pages.talk(world(req, res), { demo: show }), 200, "'self'");
+    if (p === '/embed')
+      return html(
+        res,
+        pages.talk(world(req, res), { frame: true, demo: show }),
+        200,
+        ["'self'", ...db().widget.sites].join(' '),
+      );
+    if (p === '/privacy') return html(res, privacy.pagePolicy());
+    const t = /^\/c\/([0-9a-f]{32})$/.exec(p);
+    if (t) {
+      const d = world(req, res);
+      return desk.byToken(d, t[1])
+        ? html(res, pages.talk(d, { token: t[1], demo: show }), 200, "'self'")
+        : html(res, pages.lost('닫힌 상담입니다', '주소가 바뀌었거나 상담을 지웠습니다.'), 404);
     }
   }
 
-  if (p === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  /* 관리자를 정하기 */
+  const boss = isAdmin(req);
+  if (p === '/start') {
+    if (started()) return go(res, '/admin');
+    if (claimed() && !boss) return go(res, '/admin/login');
+    if (m !== 'POST') return html(res, pages.start({}, '', claimed()));
+    const b = await readForm(req);
+    if (!sameOrigin(req)) return html(res, pages.start(b, '새로고침한 뒤 다시 해 주세요.', claimed()), 403);
+    if (started() || (claimed() && !isAdmin(req)))
+      return go(res, '/admin/login'); /* 읽는 사이에 다른 사람이 먼저 정했습니다 */
+    return begin(req, res, b);
+  }
+  if (p === '/admin/login')
+    return !claimed()
+      ? go(res, '/start')
+      : m === 'POST'
+        ? login(req, res)
+        : boss
+          ? go(res, '/admin')
+          : html(res, pages.login());
+  if (p === '/admin/logout') return go(res, '/', { 'Set-Cookie': 'sid=; Max-Age=0; Path=/' });
 
-  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(layout('찾을 수 없음', `<main style="padding:var(--s8) var(--s5)"><div class="wrap" style="max-width:520px">
-    <div class="card">${empty('페이지를 찾을 수 없습니다', '주소를 다시 확인해 주세요.')}
-    <div class="row" style="justify-content:center"><a class="btn btn-ghost" href="/">상담 화면으로</a></div>
-    </div></div></main>`));
+  /* 관리 화면. 시작하기 전에는 예시를 누구나 둘러봅니다 */
+  if (p.startsWith('/api/'))
+    return started() && !boss
+      ? json(res, { error: '로그인이 풀렸습니다. 다시 로그인해 주세요.', login: true }, 401)
+      : manage(req, res, m, p, qs);
+  if (p === '/admin' || p.startsWith('/admin/')) {
+    if (started() && !boss) return go(res, '/admin/login');
+    if (pages.VIEWS[p] && m === 'GET') {
+      const d = world(req, res);
+      return html(
+        res,
+        pages.view(p, d, { demo: show, counts: sums(d), notice: started() && p !== '/admin/answers' ? todo() : '' }),
+      );
+    }
+    return started() ? setting(req, res, m, p) : go(res, '/start');
+  }
+  return html(res, pages.lost(), 404);
+}
+/** 상담함 위에 띄우는, 아직 하지 않은 일 하나 */
+function todo() {
+  const wait = db().items.filter((x) => x.check).length;
+  if (wait)
+    return `확인하지 않은 답 자료가 ${wait}개 있습니다. 확인한 것부터 손님에게 나갑니다. <a href="/admin/answers">답 자료 확인하기</a>`;
+  if (!privacy.open('leave'))
+    return '손님이 연락처를 남기는 양식이 닫혀 있습니다. 동의 문구를 검토하고 적용하면 열립니다. <a href="/admin/privacy">동의 문구 확인하기</a>';
+  return '';
 }
 
-http.createServer((req, res) => {
-  route(req, res).catch((e) => {
-    console.error('[ai-chat] 오류:', e);
-    if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('서버 오류가 발생했습니다.'); }
+http
+  .createServer((req, res) => {
+    route(req, res).catch((e) => {
+      if (!e.big) console.error('[ai-chat] 오류:', e);
+      if (!res.headersSent) {
+        res.writeHead(e.big ? 413 : 500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(e.big ? '보낸 내용이 너무 많습니다.' : '문제가 생겼습니다. 잠시 뒤 다시 해 주세요.');
+      }
+    });
+  })
+  .listen(PORT, () => {
+    const st = info();
+    console.log(`[ai-chat] listening on ${PORT}`);
+    console.log(`[ai-chat] storage=${st.mode} dir=${st.dir} boots=${st.boots} persistent=${st.persistent}`);
+    if (!claimed()) console.log('[ai-chat] 관리자를 아직 정하지 않았습니다. /start 에서 먼저 정해 주세요.');
   });
-}).listen(PORT, () => {
-  const st = info(); const s = db().settings;
-  console.log(`[ai-chat] listening on ${PORT}`);
-  console.log(`[ai-chat] storage=${st.mode} dir=${st.dir} boots=${st.boots} persistent=${st.persistent}`);
-  if (s.admin_pw_firstshow) console.log(`[ai-chat] 관리자 초기 비밀번호: ${s.admin_pw_firstshow}  (최초 로그인 후 사라집니다)`);
-  console.log(`[ai-chat] AI 키 ${ai.isConfigured(ai.resolveConfig(s)) ? '설정됨' : '없음 → 샘플 응답'}`);
-});

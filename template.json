@@ -1,54 +1,26 @@
 {
   "id": "ai-chat",
-  "name": "AI 상담 챗봇",
-  "tagline": "우리 정보로 답하는 상담원을 사이트에 붙인다",
-  "archetype": "⑩조직 지식 AI 비서형",
+  "dataId": "ai-chat-desk",
+  "name": "AI 상담",
+  "tagline": "우리 자료에서 답을 찾아 근거와 함께 보이고, 모르는 질문은 사람이 이어받는 상담 창",
   "runtime": "nodejs",
   "entry": "server.js",
   "adminPath": "/admin",
-  "verify": {
-    "paths": ["/", "/admin/login"],
-    "health": "/health",
-    "staticFallbackMarker": "서버가 아직 기동하지 않았습니다"
-  },
+  "verify": { "paths": ["/", "/start", "/admin"], "health": "/health", "staticFallbackMarker": "서버가 아직 켜지지 않았습니다" },
   "logHints": [
-    { "grep": "관리자 초기 비밀번호", "what": "관리자 로그인 비밀번호 (최초 1회만 출력)" },
+    { "grep": "관리자를 아직", "what": "관리자를 정했는지" },
     { "grep": "storage=", "what": "데이터 저장 위치와 영속 여부" }
   ],
   "requiredEnv": [],
   "optionalEnv": [
-    {
-      "key": "LLM_API_KEY",
-      "label": "AI API 키",
-      "desc": "상담 답변 생성에 사용합니다. 없으면 준비된 샘플 대화로 동작합니다.",
-      "recommend": "카페24 LLM Router",
-      "issueUrl": "https://llm-router.cafe24.com/keys"
-    }
+    { "key": "LLM_API_KEY", "label": "AI API 키", "desc": "찾은 자료만 근거로 질문에 맞게 답을 씁니다. 없어도 자료에서 찾은 답이 그대로 나가고 다른 기능은 모두 됩니다.", "recommend": "카페24 LLM Router", "issueUrl": "https://llm-router.cafe24.com/keys" }
   ],
   "onboarding": [
-    { "key": "biz_name", "q": "어떤 곳의 상담원인가요? (상호나 서비스 이름)", "default": "오픈랩" },
-    { "key": "persona_role", "q": "무엇을 안내하나요? (예: 제품 문의, 예약 안내, 이용 방법)", "default": "서비스 이용 안내" },
-    { "key": "tone", "q": "말투는? (정중하게 / 편하게 / 간결하게)", "default": "정중하게" },
-    { "key": "greeting", "q": "첫 인사말을 어떻게 할까요?", "default": "안녕하세요! 무엇을 도와드릴까요?" }
+    { "key": "biz_name", "q": "어떤 곳의 상담 창인가요? (가게나 회사 이름)", "default": "", "path": "org.name" },
+    { "key": "persona_role", "q": "무엇을 안내하나요? (예: 숙소 이용 안내, 주문과 배송 안내)", "default": "", "path": "org.role" },
+    { "key": "tone", "q": "말투는 어떻게 할까요? (정중하게 / 편하게 / 간결하게)", "default": "정중하게", "path": "org.tone" },
+    { "key": "greeting", "q": "첫 인사말을 어떻게 할까요?", "default": "", "path": "org.greeting" }
   ],
   "seed": true,
-  "features": [
-    "사이트에 바로 붙는 상담 화면",
-    "우리 문서를 근거로 답하기 — 지식 문서를 붙여넣으면 그 안에서 답합니다",
-    "답하지 못한 질문을 모아서 보여줌 — 지식을 보강하는 루프",
-    "대화 기록 보관 · 말투와 금지어 설정",
-    "AI 키가 없어도 샘플 대화로 전체 흐름 확인 가능"
-  ],
-  "customizePrompts": [
-    "인사말을 바꿔줘",
-    "영업시간 외에는 다른 안내를 하게 해줘",
-    "답변에 항상 연락처를 덧붙이게 해줘",
-    "지식 문서를 카테고리로 나눠줘",
-    "답 못한 질문이 생기면 관리자에게 알려줘",
-    "상담 시작 전에 이름과 연락처를 받게 해줘",
-    "자주 묻는 질문 버튼을 화면에 넣어줘",
-    "대화를 CSV로 내려받게 해줘",
-    "특정 단어가 나오면 사람 상담으로 넘기게 해줘",
-    "같은 걸 다른 브랜드용으로 하나 더 만들어줘"
-  ]
+  "adminAuth": { "mode": "settings" }
 }
